@@ -1256,6 +1256,12 @@ void APlayerObject::HandleHitAction(EHitAction HACT)
 	case HACT_None: break;
 	default: ;
 	}
+	// Madrone change: the shared fighters ship hitstun states for levels 0-4 only. A level 5 hit (Nick's Bed Slam) on a
+	// fighter without State.Universal.Hitstun(.Crouch).5 uses its level 4 reaction instead of finding no state.
+	if (BufferedStateName == State_Universal_Hitstun_5 && !PrimaryStateMachine.StateNames.Contains(State_Universal_Hitstun_5))
+		BufferedStateName = State_Universal_Hitstun_4;
+	else if (BufferedStateName == State_Universal_CrouchHitstun_5 && !PrimaryStateMachine.StateNames.Contains(State_Universal_CrouchHitstun_5))
+		BufferedStateName = State_Universal_CrouchHitstun_4;
 	DisableAll(StateMachine_Primary);
 }
 

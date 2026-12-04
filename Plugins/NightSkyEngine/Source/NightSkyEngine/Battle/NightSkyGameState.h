@@ -330,6 +330,13 @@ public:
 	void ApplyBattleExposureLock();
 	void RemoveBattleExposureLock();
 
+	/** Madrone change: the game instance's fighter lists and format before Init gave a lone fighter its CHR_ Default Tag
+	 * Partner (and made the battle Tag). EndPlay puts them back, so the next battle isn't left in tag format. Not rollback state. */
+	bool bRestoreBattleDataAtEnd = false;
+	TArray<TSoftObjectPtr<class UPrimaryCharaData>> SavedPlayerLists[2];
+	TArray<int32> SavedColorIndices[2];
+	EBattleFormat SavedBattleFormat = EBattleFormat::Rounds;
+
 	UPROPERTY()
 	TArray<ABattleObject*> SortedObjects {};
 	/* Madrone change: SortedObjects as first built (players, assists, then the object pool), never reordered. SortObjects
@@ -593,6 +600,8 @@ protected:
 	void HandleRoundWin();
 	void NextRoundTransition(bool bIsP1);
 	bool HandleMatchWin();
+	/** Madrone change: who has won the match with the rounds / KOs counted so far (WIN_None: nobody yet). Pure. */
+	EWinSide DecideMatchWinner() const;
 	void CollisionView() const;
 public:
 	/** Whether this battle has a floor that isn't flat. Only WT battles can: see ANightSkyWTGameState. */

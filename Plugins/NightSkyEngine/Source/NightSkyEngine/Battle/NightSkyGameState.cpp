@@ -144,6 +144,16 @@ void ANightSkyGameState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (IsValid(BattleSubtitleWidget)) BattleSubtitleWidget->RemoveFromParent(); // Madrone change
 	if (BaroqueVisuals) BaroqueVisuals->Reset(); // Madrone change: fighters' stencil back, screen not dark
 	GameInstance->EndRecordReplay();
+	// Madrone change: a Default Tag Partner applies to that battle only
+	if (bRestoreBattleDataAtEnd && GameInstance)
+	{
+		bRestoreBattleDataAtEnd = false;
+		GameInstance->BattleData.PlayerListP1 = SavedPlayerLists[0];
+		GameInstance->BattleData.PlayerListP2 = SavedPlayerLists[1];
+		GameInstance->BattleData.ColorIndicesP1 = SavedColorIndices[0];
+		GameInstance->BattleData.ColorIndicesP2 = SavedColorIndices[1];
+		GameInstance->BattleData.BattleFormat = SavedBattleFormat;
+	}
 }
 
 void ANightSkyGameState::Init()
@@ -183,6 +193,16 @@ void ANightSkyGameState::Init()
 		if (List.Num() != 1) continue;
 		const UPrimaryCharaData* Only = List[0].LoadSynchronous();
 		if (!Only || Only->DefaultTagPartner.IsNull()) continue;
+		if (!bRestoreBattleDataAtEnd)
+		{
+			// for this battle only: EndPlay puts the lists and format back (a following 1v1 mustn't stay in tag format)
+			bRestoreBattleDataAtEnd = true;
+			SavedPlayerLists[0] = GameInstance->BattleData.PlayerListP1;
+			SavedPlayerLists[1] = GameInstance->BattleData.PlayerListP2;
+			SavedColorIndices[0] = GameInstance->BattleData.ColorIndicesP1;
+			SavedColorIndices[1] = GameInstance->BattleData.ColorIndicesP2;
+			SavedBattleFormat = GameInstance->BattleData.BattleFormat;
+		}
 		List.Add(Only->DefaultTagPartner);
 		while (Colors.Num() < List.Num()) Colors.Add(1);
 		GameInstance->BattleData.BattleFormat = EBattleFormat::Tag;
@@ -832,6 +852,15 @@ void ANightSkyGameState::UpdateGameState(int32 Input1, int32 Input2, bool bShoul
 		CPU->Update();
 	OnFighterInputs(bShouldResimulate); // Madrone change: training dummy, swap, record / playback (subclass)
 	if (!BattleState.SuperFreezeDuration) UpdateCharacterSystems(); // Madrone change: extensions, interactions
+	else
+	{
+		// Madrone change: a held fighter gets no inputs during a super freeze either (UpdateCharacterSystems clears them
+		// otherwise): the freeze below still buffers inputs and runs state transitions for the frozen fighters.
+		for (APlayerObject* Fighter : GetRollbackPlayers())
+		{
+			if (IsFighterHeld(Fighter)) Fighter->Inputs = INP_Neutral;
+		}
+	}
 
 	for (int i = 0; i < SortedObjects.Num(); i++)
 	{
@@ -1283,7 +1312,7 @@ void ANightSkyGameState::HandleRoundWin()
 		BattleState.PauseTimer = true;
 		if (GetMainPlayer(true)->RoundWinTimer == 0 && !IsTagBattle())
 		{
-			EnterWinState(true, State_Universal_RoundWin, false); // Madrone change: character extensions may override
+			if (DecideMatchWinner() == WIN_None) EnterWinState(true, State_Universal_RoundWin, false); // Madrone change: extensions may override; the match win (HandleMatchWin) replaces it on the last round
 		}
 		NextRoundTransition(true);
 	}
@@ -1298,7 +1327,7 @@ void ANightSkyGameState::HandleRoundWin()
 		BattleState.PauseTimer = true;
 		if (GetMainPlayer(false)->RoundWinTimer == 0 && !IsTagBattle())
 		{
-			EnterWinState(false, State_Universal_RoundWin, false); // Madrone change: character extensions may override
+			if (DecideMatchWinner() == WIN_None) EnterWinState(false, State_Universal_RoundWin, false); // Madrone change: extensions may override; the match win (HandleMatchWin) replaces it on the last round
 		}
 		NextRoundTransition(false);
 	}
@@ -1331,7 +1360,7 @@ void ANightSkyGameState::HandleRoundWin()
 			BattleState.PauseTimer = true;
 			if (GetMainPlayer(true)->RoundWinTimer == 0 && !IsTagBattle())
 			{
-				EnterWinState(true, State_Universal_RoundWin, false); // Madrone change: character extensions may override
+				if (DecideMatchWinner() == WIN_None) EnterWinState(true, State_Universal_RoundWin, false); // Madrone change: extensions may override; the match win (HandleMatchWin) replaces it on the last round
 				GetMainPlayer(false)->JumpToStatePrimary(State_Universal_RoundLose);
 			}
 			NextRoundTransition(true);
@@ -1348,7 +1377,7 @@ void ANightSkyGameState::HandleRoundWin()
 			BattleState.PauseTimer = true;
 			if (GetMainPlayer(false)->RoundWinTimer == 0 && !IsTagBattle())
 			{
-				EnterWinState(false, State_Universal_RoundWin, false); // Madrone change: character extensions may override
+				if (DecideMatchWinner() == WIN_None) EnterWinState(false, State_Universal_RoundWin, false); // Madrone change: extensions may override; the match win (HandleMatchWin) replaces it on the last round
 				GetMainPlayer(true)->JumpToStatePrimary(State_Universal_RoundLose);
 			}
 			NextRoundTransition(false);
@@ -1426,95 +1455,63 @@ bool ANightSkyGameState::HandleMatchWin()
 		}
 		return true;
 	}
+	// Madrone change: the decision is in DecideMatchWinner, which HandleRoundWin also asks (no round win state, and no
+	// round-win OnVictory, on the round that wins the match: OnVictory fired twice there).
+	switch (DecideMatchWinner())
+	{
+	case WIN_P1:
+		EnterWinState(true, State_Universal_MatchWin, true); // Madrone change
+		GameInstance->EndRecordReplay();
+		BattleState.CurrentWinSide = WIN_P1;
+		return true;
+	case WIN_P2:
+		EnterWinState(false, State_Universal_MatchWin, true); // Madrone change
+		GameInstance->EndRecordReplay();
+		BattleState.CurrentWinSide = WIN_P2;
+		return true;
+	case WIN_Draw:
+		GameInstance->EndRecordReplay();
+		BattleState.CurrentWinSide = WIN_Draw;
+		return true;
+	default:
+		return false;
+	}
+}
+
+EWinSide ANightSkyGameState::DecideMatchWinner() const
+{
 	switch (BattleState.BattleFormat)
 	{
 	case EBattleFormat::Rounds:
-		{
-			if (BattleState.P1RoundsWon >= BattleState.MaxRoundCount && BattleState.P2RoundsWon < BattleState.
-				P1RoundsWon)
-			{
-				EnterWinState(true, State_Universal_MatchWin, true); // Madrone change
-				GameInstance->EndRecordReplay();
-				BattleState.CurrentWinSide = WIN_P1;
-				return true;
-			}
-			if (BattleState.P2RoundsWon >= BattleState.MaxRoundCount && BattleState.P1RoundsWon < BattleState.
-				P2RoundsWon)
-			{
-				EnterWinState(false, State_Universal_MatchWin, true); // Madrone change
-				GameInstance->EndRecordReplay();
-				BattleState.CurrentWinSide = WIN_P2;
-				return true;
-			}
-			if (BattleState.P1RoundsWon > BattleState.MaxRoundCount && BattleState.P2RoundsWon > BattleState.
-				MaxRoundCount)
-			{
-				GameInstance->EndRecordReplay();
-				BattleState.CurrentWinSide = WIN_Draw;
-				return true;
-			}
-		}
-		return false;
+		if (BattleState.P1RoundsWon >= BattleState.MaxRoundCount && BattleState.P2RoundsWon < BattleState.P1RoundsWon)
+			return WIN_P1;
+		if (BattleState.P2RoundsWon >= BattleState.MaxRoundCount && BattleState.P1RoundsWon < BattleState.P2RoundsWon)
+			return WIN_P2;
+		if (BattleState.P1RoundsWon > BattleState.MaxRoundCount && BattleState.P2RoundsWon > BattleState.MaxRoundCount)
+			return WIN_Draw;
+		return WIN_None;
 	case EBattleFormat::Tag:
 	case EBattleFormat::KOF:
-		{
-			// Madrone change: a side wins when every fighter of the other side is down and it still has one standing. It
-			// compared the two sides' KO counts instead, so after one KO each (Golden Boy swooning, then the player's solo
-			// fighter going down) nobody won and RoundInit ran again every frame for the rest of the fight.
-			if (BattleState.P1RoundsWon >= BattleState.TeamData[1].TeamCount && BattleState.P2RoundsWon < BattleState.
-				TeamData[0].TeamCount)
-			{
-				EnterWinState(true, State_Universal_MatchWin, true); // Madrone change
-				GameInstance->EndRecordReplay();
-				BattleState.CurrentWinSide = WIN_P1;
-				return true;
-			}
-			if (BattleState.P2RoundsWon >= BattleState.TeamData[0].TeamCount && BattleState.P1RoundsWon < BattleState.
-				TeamData[1].TeamCount)
-			{
-				EnterWinState(false, State_Universal_MatchWin, true); // Madrone change
-				GameInstance->EndRecordReplay();
-				BattleState.CurrentWinSide = WIN_P2;
-				return true;
-			}
-			if (BattleState.P1RoundsWon >= BattleState.TeamData[1].TeamCount && BattleState.P2RoundsWon >= BattleState.
-				TeamData[0].TeamCount)
-			{
-				GameInstance->EndRecordReplay();
-				BattleState.CurrentWinSide = WIN_Draw;
-				return true;
-			}
-		}
-		return false;
+		// Madrone change: a side wins when every fighter of the other side is down and it still has one standing. It
+		// compared the two sides' KO counts instead, so after one KO each (Golden Boy swooning, then the player's solo
+		// fighter going down) nobody won and RoundInit ran again every frame for the rest of the fight.
+		if (BattleState.P1RoundsWon >= BattleState.TeamData[1].TeamCount && BattleState.P2RoundsWon < BattleState.TeamData[0].TeamCount)
+			return WIN_P1;
+		if (BattleState.P2RoundsWon >= BattleState.TeamData[0].TeamCount && BattleState.P1RoundsWon < BattleState.TeamData[1].TeamCount)
+			return WIN_P2;
+		if (BattleState.P1RoundsWon >= BattleState.TeamData[1].TeamCount && BattleState.P2RoundsWon >= BattleState.TeamData[0].TeamCount)
+			return WIN_Draw;
+		return WIN_None;
 	case EBattleFormat::NickTour:
-		{
-			if (BattleState.P1RoundsWon >= BattleState.TeamData[1].TeamCount && BattleState.P2RoundsWon <= BattleState.
-				P1RoundsWon)
-			{
-				EnterWinState(true, State_Universal_MatchWin, true); // Madrone change
-				GameInstance->EndRecordReplay();
-				BattleState.CurrentWinSide = WIN_P1;
-				return true;
-			}
-			if (BattleState.P2RoundsWon >= BattleState.TeamData[0].TeamCount && BattleState.P1RoundsWon <= BattleState.
-				P2RoundsWon)
-			{
-				EnterWinState(false, State_Universal_MatchWin, true); // Madrone change
-				GameInstance->EndRecordReplay();
-				BattleState.CurrentWinSide = WIN_P2;
-				return true;
-			}
-			if (BattleState.P1RoundsWon >= BattleState.TeamData[1].TeamCount && BattleState.P2RoundsWon >= BattleState.
-				TeamData[0].TeamCount)
-			{
-				GameInstance->EndRecordReplay();
-				BattleState.CurrentWinSide = WIN_Draw;
-				return true;
-			}
-		}
-		return false;
+		if (BattleState.P1RoundsWon >= BattleState.TeamData[1].TeamCount && BattleState.P2RoundsWon <= BattleState.P1RoundsWon)
+			return WIN_P1;
+		if (BattleState.P2RoundsWon >= BattleState.TeamData[0].TeamCount && BattleState.P1RoundsWon <= BattleState.P2RoundsWon)
+			return WIN_P2;
+		if (BattleState.P1RoundsWon >= BattleState.TeamData[1].TeamCount && BattleState.P2RoundsWon >= BattleState.TeamData[0].TeamCount)
+			return WIN_Draw;
+		return WIN_None;
 	default:
-		return false;
+		return WIN_None;
 	}
 }
 

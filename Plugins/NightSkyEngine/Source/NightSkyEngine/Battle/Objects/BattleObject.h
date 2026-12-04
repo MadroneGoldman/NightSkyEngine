@@ -96,6 +96,16 @@ enum class EHitVFXType : uint8
 	VFX_Special UMETA(DisplayName="Special"),
 };
 
+// Madrone change: the extra effect a counter hit plays (Docs/ImpactFrames.md in WitchTools). Default = the game's rule,
+// which WitchToolsBattle sets (impact frame on every counter hit for now); the others pick one for this attack.
+UENUM(BlueprintType)
+enum class ECounterHitEffect : uint8
+{
+	CHE_Default UMETA(DisplayName="Default"),
+	CHE_None UMETA(DisplayName="None"),
+	CHE_ImpactFrame UMETA(DisplayName="Impact Frame"),
+};
+
 /*
  * Common data for attacks.
  * These values will be used for blocking, normal hit, and counter hit.
@@ -182,6 +192,9 @@ struct FHitDataCommon
 	FLinearColor DamageColor = FLinearColor(1.0, 1.0, 1.0);
 	UPROPERTY(BlueprintReadWrite)
 	FLinearColor DamageColor2 = FLinearColor(1.0, 1.0, 1.0);
+	// Madrone change: what a counter hit with this attack plays on top (impact frame...). Default = the game's rule.
+	UPROPERTY(BlueprintReadWrite)
+	ECounterHitEffect CounterHitEffect = ECounterHitEffect::CHE_Default;
 };
 
 /*
