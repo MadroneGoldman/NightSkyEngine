@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -6,6 +6,7 @@
 #include "BattleObject.h"
 #include "NativeGameplayTags.h"
 #include "NightSkyEngine/Battle/Misc/InputBuffer.h"
+#include "NightSkyEngine/Battle/CPU/NSECPUState.h" // Madrone change
 #include "NightSkyEngine/Battle/Script/State.h"
 #include "NightSkyEngine/Battle/Script/BaroqueCancelState.h" // Madrone change
 #include "NightSkyEngine/Battle/Script/StateMachine.h"
@@ -33,6 +34,54 @@ enum EActionStance
 	ACT_Standing,
 	ACT_Crouching,
 	ACT_Jumping,
+};
+
+/**
+ * Madrone change: round 1 of a fight that continues an overworld moment (WitchTools Docs/SeamlessBattleStart.md).
+ * Applied by ANightSkyGameState::RoundInit on the first round only; the same on every machine.
+ */
+USTRUCT(BlueprintType)
+struct FNSEStartCarryOver
+{
+	GENERATED_BODY()
+
+	/** Start at PosX instead of the default round start spot. */
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	bool bUsePosX = false;
+	/** Battle units (COORD_SCALE per cm), along the battle line. */
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	int32 PosX = 0;
+	/** Start facing away from the opponent (e.g. a finisher's victim stabbed from behind). Turns round when the
+	 * animation is over. */
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	bool bFaceAway = false;
+	/** An animation (sequence or montage) to finish first, in State.Universal.CarryOver. None = start standing. */
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	TObjectPtr<UAnimSequenceBase> Anim = nullptr;
+	/** Where to start in Anim, in seconds (montage time for a montage). */
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	float AnimStartTime = 0.f;
+	/** Where to stop, in seconds. 0 or less = the end. */
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	float AnimEndTime = 0.f;
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	float PlayRate = 1.f;
+	/** Move along the battle line by the animation's own root motion, like the overworld character would have. */
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	bool bApplyRootMotion = true;
+	/** When Anim ends with the fighter lying down, get up through the face up / face down wake-up state (when the
+	 * character has it) instead of popping straight to standing. */
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	bool bWakeUpWhenLying = true;
+	/** Times in Anim (seconds) where this fighter is struck, e.g. a finisher's blows. Cosmetic: when the drawn
+	 * animation passes one, UCarryOverState::OnCarryOverHit fires (jelly wobble, blood). Never touches battle state. */
+	UPROPERTY(BlueprintReadWrite, Category="Battle Start")
+	TArray<float> HitTimes;
+
+	bool HasAnim() const { return Anim != nullptr; }
+	bool IsSet() const { return bUsePosX || bFaceAway || HasAnim(); }
+	/** Battle frames (60 per second) the animation plays for. */
+	int32 GetAnimFrames() const;
 };
 
 USTRUCT(BlueprintType)
@@ -247,6 +296,13 @@ public:
 
 	FInputBuffer StoredInputBuffer;
 
+	/** Madrone change: the CPU's decision state (FNightSkyCPUBrain), rolled back with the fighter. */
+	FNSECPUState CPUState;
+
+	/** Madrone change: called in as a team assist (UTeamAssistState) and playing its move; leaves the screen when the
+	 * move is over. Rolled back. */
+	bool bTeamAssisting = false;
+
 	/*
 	 * Miscellaneous values.
 	 */
@@ -458,6 +514,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="CPU", meta=(ClampMin="0", ClampMax="100"))
 	int32 CPUPatience = 65;
 
+	/**
+	 * Madrone change: this fighter's CPU personality per round (difficulty, patience, backdashing, aggression, favored
+	 * moves). Empty: its character data's CPU Profile. Set per NPC by its Witch Battle component. Not rollback state.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="CPU")
+	TObjectPtr<class UNSECPUProfile> CPUProfile;
+
+	/** Madrone change: the CPU Profile entry for the current round (CPUProfile, else the character data's), or null. */
+	const struct FNSECPUPersonality* GetCPUPersonality() const;
+	/** Madrone change: CPUDifficulty, or the current round's CPU Profile value. */
+	UFUNCTION(BlueprintPure, Category="CPU")
+	int32 GetCPUDifficulty() const;
+	/** Madrone change: CPUPatience, or the current round's CPU Profile value. */
+	UFUNCTION(BlueprintPure, Category="CPU")
+	int32 GetCPUPatience() const;
+
 	/** Madrone change: the Just Defend window this fighter gets: its override (or the Battle Rules one) plus its bonus. */
 	UFUNCTION(BlueprintPure, Category="Just Defend")
 	int32 GetJustDefendWindow() const;
@@ -474,6 +546,11 @@ public:
 	 * Extensions (for fighters spawned without character data). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Character Systems")
 	TArray<TSubclassOf<class UNSECharacterExtension>> CharacterExtensionClasses;
+
+	/** Madrone change: extensions with settings, set on this fighter before the match starts (e.g. by the game that
+	 * spawned it, for one fight): each is copied into a new instance at match start, after the classes' ones. */
+	UPROPERTY(Transient, BlueprintReadWrite, Category="Character Systems")
+	TArray<TObjectPtr<class UNSECharacterExtension>> CharacterExtensionTemplates;
 
 	/** Madrone change: this fighter's character tag when it has no character data (see UPrimaryCharaData). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Character Systems", meta=(Categories="Character"))
@@ -493,8 +570,24 @@ public:
 	UPROPERTY(Transient, BlueprintReadWrite, Category="HUD")
 	FNSEHudStyleRequest HudStyleRequest;
 
+	/** Madrone change: how this fighter starts round 1 when the fight continues an overworld moment (start spot, facing,
+	 * an animation to finish). Set before the game state's Init; constant for the match, so not rollback state. */
+	UPROPERTY(Transient, BlueprintReadWrite, Category="Battle Start")
+	FNSEStartCarryOver StartCarryOver;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	bool bIsCpu = false;
+
+	/**
+	 * Madrone change: the CPU brain (FNightSkyCPUBrain) plays this fighter while bIsCpu is set. Set by the game state on
+	 * every machine where it used to spawn an AI controller (clients never get one), so the CPU runs inside rollback
+	 * everywhere. bIsCpu without this = a dummy (no inputs). Not rollback state: set before the match.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
+	bool bCPUBrain = false;
+
+	/** Madrone change: whether the CPU brain plays this fighter now (bIsCpu, and bCPUBrain or an NSE AI controller). */
+	bool IsCPUDriven() const;
 
 	/*
 	 * These properties are saved and loaded for rollback, as they have the SaveGame tag.
@@ -643,6 +736,8 @@ private:
 	bool CheckObjectPreventingState(int InObjectID) const;
 	//handles wall bounce
 	void HandleWallBounce();
+	void ApplyRicochetWallBounceSpeed(); // Madrone change
+	FGameplayTag WallBounceStateName(); // Madrone change
 	//handles ground bounce
 	void HandleGroundBounce();
 	void SetComponentVisibility() const;
@@ -1022,6 +1117,13 @@ public:
 	APlayerObject* CallAssist(int AssistIndex, FGameplayTag AssistName);
 	UFUNCTION(BlueprintCallable) //Madrone Change
 	void AssistExit();
+
+	/** Madrone change: the move this fighter plays when a benched teammate is called in as an assist (UTeamAssistState):
+	 * its CHR_'s Team Assist Move, else the first of Manny.Fireball.B, Manny.5C, Manny.5B it has. Empty if none. */
+	FGameplayTag GetTeamAssistMove() const;
+
+	/** Madrone change: a team assist is over: off screen and inactive again. */
+	void EndTeamAssist();
 	UFUNCTION(BlueprintCallable)
 	APlayerObject* SwitchMainPlayer(int NewTeamIndex, bool bForce = false, bool bEvenOnScreen = false);
 	UFUNCTION(BlueprintCallable)

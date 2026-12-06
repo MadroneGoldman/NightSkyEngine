@@ -2,6 +2,7 @@
 
 
 #include "NightSkyGameState.h"
+#include "NightSkyEngine/Battle/Script/CarryOverState.h" // Madrone change
 #include "NightSkyEngine/Battle/Misc/BaroqueCancelVisuals.h" // Madrone change
 #include "NightSkyEngine/Miscellaneous/NightSkyBattleRules.h" // Madrone change
 #include "Components/PostProcessComponent.h" // Madrone change
@@ -14,6 +15,8 @@
 #include "Camera/CameraActor.h"
 #include "CineCameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Misc/NSETallShotCameraModifier.h" // Madrone change
 #include "Components/AudioComponent.h"
 #include "Components/SlateWrapperTypes.h"
 #include "FighterRunners/FighterReplayRunner.h"
@@ -23,6 +26,7 @@
 #include "Misc/Globals.h"
 #include "Misc/NightSkyBlueprintFunctionLibrary.h"
 #include "NightSkyEngine/Battle/CPU/NightSkyAIController.h"
+#include "NightSkyEngine/Battle/CPU/NightSkyCPUBrain.h" // Madrone change
 #include "NightSkyEngine/Data/BattleExtensionData.h"
 #include "NightSkyEngine/Data/PrimaryCharaData.h"
 #include "NightSkyEngine/Data/SubroutineData.h"
@@ -50,13 +54,41 @@ ANightSkyGameState* ANightSkyGameState::Get(const UObject* WorldContext)
 {
 	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
 	if (!World) return nullptr;
+	// Madrone change: a world can run several fights (one played, one watched: WitchTools multiplayer), each its own
+	// game state. "The" game state is the fight the asking object belongs to: a battle object's, a state's or
+	// extension's fighter's, a game state itself, or an actor / component owned by one of those.
+	for (const UObject* Object = WorldContext; Object; Object = Object->GetOuter())
+	{
+		if (const ANightSkyGameState* Self = Cast<ANightSkyGameState>(Object)) return const_cast<ANightSkyGameState*>(Self);
+		if (const ABattleObject* Battle = Cast<ABattleObject>(Object))
+		{
+			if (Battle->GameState) return Battle->GameState;
+			break;
+		}
+		if (const AActor* Actor = Cast<AActor>(Object))
+		{
+			for (const AActor* Owner = Actor->GetOwner(); Owner; Owner = Owner->GetOwner())
+			{
+				if (const ANightSkyGameState* OwnerState = Cast<ANightSkyGameState>(Owner)) return const_cast<ANightSkyGameState*>(OwnerState);
+				if (const ABattleObject* OwnerBattle = Cast<ABattleObject>(Owner); OwnerBattle && OwnerBattle->GameState) return OwnerBattle->GameState;
+			}
+			break;
+		}
+	}
 	if (const auto WorldGameState = Cast<ANightSkyGameState>(World->GetGameState())) return WorldGameState;
-	// A battle spawned next to another game state (see bIsSubGameState). There is at most one at a time.
+	// A battle spawned next to another game state (see bIsSubGameState). Asked from outside any fight: the one this
+	// machine plays (it drives the local camera), else one that is battling, else any.
+	ANightSkyGameState* Battling = nullptr;
+	ANightSkyGameState* Any = nullptr;
 	for (TActorIterator<ANightSkyGameState> It(const_cast<UWorld*>(World)); It; ++It)
 	{
-		if (IsValid(*It) && !It->IsActorBeingDestroyed()) return *It;
+		if (!IsValid(*It) || It->IsActorBeingDestroyed()) continue;
+		const bool bRunning = It->IsBattleRunning();
+		if (bRunning && It->bControlsLocalCamera) return *It;
+		if (bRunning && !Battling) Battling = *It;
+		if (!Any) Any = *It;
 	}
-	return nullptr;
+	return Battling ? Battling : Any;
 }
 
 void ANightSkyGameState::PostInitializeComponents()
@@ -141,6 +173,16 @@ void ANightSkyGameState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
 	RemoveBattleExposureLock(); // Madrone change
+	// Madrone change: the tall shot's near clip off the player's camera
+	if (TallShotModifier)
+	{
+		TallShotModifier->NearClip = 0.f;
+		if (const APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0); PC && PC->PlayerCameraManager)
+		{
+			PC->PlayerCameraManager->RemoveCameraModifier(TallShotModifier);
+		}
+		TallShotModifier = nullptr;
+	}
 	if (IsValid(BattleSubtitleWidget)) BattleSubtitleWidget->RemoveFromParent(); // Madrone change
 	if (BaroqueVisuals) BaroqueVisuals->Reset(); // Madrone change: fighters' stencil back, screen not dark
 	GameInstance->EndRecordReplay();
@@ -292,14 +334,12 @@ void ANightSkyGameState::Init()
 		SpawnedPlayer->GameState = this;
 		SpawnedPlayer->AddTickPrerequisiteActor(this);
 
-		// Madrone change: never a CPU under the synctest runner (as NightSkyWTGameState already does for overworld battles).
-		// The AI controller reads the battle and sets Inputs outside rollback (UpdateGameState skips CPU->Update while
-		// resimulating), so a CPU P2 desyncs every synctest frame once the round starts, whatever the fighters. An
-		// Is CPU Battle left on by a test (game instance defaults edited from Python) made every stage synctest fail.
-		if (GameInstance->IsCPUBattle && !GameInstance->IsTraining && GameInstance->FighterRunner != SyncTest)
+		// Madrone change: the CPU runs inside rollback (FNightSkyCPUBrain), so a CPU P2 is fine under the synctest runner too.
+		if (GameInstance->IsCPUBattle && !GameInstance->IsTraining)
 		{
 			SpawnedPlayer->SpawnDefaultController();
 			SpawnedPlayer->bIsCpu = true;
+			SpawnedPlayer->bCPUBrain = true; // Madrone change: the CPU brain plays it on every machine
 		}
 	}
 	
@@ -375,6 +415,14 @@ void ANightSkyGameState::PlayIntros()
 		bHudRoundInitPending = true; // Madrone change: no intro end to run the HUD's round init (see UpdateHUD)
 		return;
 	}
+	// Madrone change: a fight continuing an overworld moment has no intros; the fighters finish their own animations
+	// during the round-start countdown instead (ApplyStartCarryOver).
+	if (bSkipIntros)
+	{
+		BattleState.BattlePhase = EBattlePhase::Battle;
+		bHudRoundInitPending = true;
+		return;
+	}
 	BattleState.BattlePhase = EBattlePhase::Intro;
 	BattleState.CurrentIntroSide = INT_P1;
 	if (HasIntroState(GetMainPlayer(true))) GetMainPlayer(true)->JumpToStatePrimary(GetMainPlayer(true)->IntroName); // Madrone change
@@ -391,6 +439,39 @@ void ANightSkyGameState::ResetAssistsForRound()
 		Assist->SetOnScreen(false);
 		Assist->IsActive = false;
 	}
+}
+
+// Madrone change: see FNSEStartCarryOver.
+void ANightSkyGameState::ApplyStartCarryOver()
+{
+	if (BattleState.RoundCount != 1) return;
+	int32 LongestAnim = 0;
+	for (const bool bP1 : {true, false})
+	{
+		APlayerObject* Player = GetMainPlayer(bP1);
+		if (!IsValid(Player) || !Player->StartCarryOver.IsSet()) continue;
+		const FNSEStartCarryOver& Carry = Player->StartCarryOver;
+		if (Carry.bUsePosX) Player->PosX = Carry.PosX;
+	}
+	for (const bool bP1 : {true, false})
+	{
+		APlayerObject* Player = GetMainPlayer(bP1);
+		if (!IsValid(Player) || !Player->StartCarryOver.IsSet()) continue;
+		const FNSEStartCarryOver& Carry = Player->StartCarryOver;
+		if (Carry.HasAnim() && Player->PrimaryStateMachine.StateNames.Contains(State_Universal_CarryOver))
+		{
+			Player->JumpToStatePrimary(State_Universal_CarryOver);
+			LongestAnim = FMath::Max(LongestAnim, Carry.GetAnimFrames() + UCarryOverState::GetEndStateFrames(Player));
+		}
+		else if (Carry.bFaceAway)
+		{
+			const APlayerObject* Other = GetMainPlayer(!bP1);
+			if (IsValid(Other)) Player->Direction = (Other->PosX >= Player->PosX) ? DIR_Left : DIR_Right;
+		}
+	}
+	// The fighters finish their animations before "Fight": the countdown outlasts the longest one.
+	if (LongestAnim > 0 && !GameInstance->IsTraining)
+		BattleState.TimeUntilRoundStart = FMath::Max(BattleState.TimeUntilRoundStart, LongestAnim + 30);
 }
 
 void ANightSkyGameState::RoundInit()
@@ -424,6 +505,7 @@ void ANightSkyGameState::RoundInit()
 		ResetAssistsForRound(); // Madrone change
 		GetMainPlayer(true)->JumpToStatePrimary(State_Universal_Stand);
 		GetMainPlayer(false)->JumpToStatePrimary(State_Universal_Stand);
+		ApplyStartCarryOver(); // Madrone change: round 1 continuing an overworld moment
 
 		// Madrone change: the main players, not the ones the match started with: after a tag in round 1, round 2 put the
 		// first fighter back on screen next to the one in control (and its partner then counted as on screen, so no tag).
@@ -580,7 +662,7 @@ void ANightSkyGameState::MatchInit()
 	if (!FighterRunner)
 	{
 		FActorSpawnParameters SpawnParameters;
-		SpawnParameters.Owner = GetOwner();
+		SpawnParameters.Owner = this; // Madrone change: the runner finds its game state by owner (was GetOwner())
 
 		switch (GameInstance->FighterRunner)
 		{
@@ -640,6 +722,7 @@ void ANightSkyGameState::MatchInit()
 	BattleState.MainPlayer[1]->PlayerFlags |= PLF_IsOnScreen;
 	BattleState.BattleFormat = GameInstance->BattleData.BattleFormat;
 	BattleState.MaxTimeUntilRoundStart = GameInstance->BattleData.TimeUntilRoundStart;
+	BattleState.bFreeMoveCountdown = GameInstance->BattleData.bFreeMoveCountdown; // Madrone change
 	BattleState.MaxRoundCount = GameInstance->BattleData.RoundCount;
 	BattleState.RoundTimer = GameInstance->BattleData.StartRoundTimer * 60;
 
@@ -655,7 +738,7 @@ void ANightSkyGameState::MatchInitWt(int Team1Count, int Team2Count) //Madrone c
 	if (!FighterRunner)
 	{
 		FActorSpawnParameters SpawnParameters;
-		SpawnParameters.Owner = GetOwner();
+		SpawnParameters.Owner = this; // Madrone change: the runner finds its game state by owner (was GetOwner())
 
 		switch (GameInstance->FighterRunner)
 		{
@@ -723,6 +806,7 @@ void ANightSkyGameState::MatchInitWt(int Team1Count, int Team2Count) //Madrone c
 	// P2Assist) work in every format.
 	if (Team1Count > 1 || Team2Count > 1) BattleState.BattleFormat = EBattleFormat::Tag;
 	BattleState.MaxTimeUntilRoundStart = GameInstance->BattleData.TimeUntilRoundStart;
+	BattleState.bFreeMoveCountdown = GameInstance->BattleData.bFreeMoveCountdown; // Madrone change
 	BattleState.MaxRoundCount = GameInstance->BattleData.RoundCount;
 	BattleState.RoundTimer = GameInstance->BattleData.StartRoundTimer * 60;
 
@@ -844,12 +928,15 @@ void ANightSkyGameState::UpdateGameState(int32 Input1, int32 Input2, bool bShoul
 
 	SortObjects();
 
+	// Madrone change: the CPU runs inside rollback. FNightSkyCPUBrain keeps its state in the fighter's CPUState (rolled
+	// back) and draws only from BattleState.RandomManager, so it runs every frame, resimulated ones too (logging only
+	// when not), and on every machine: IsCPUDriven reads bIsCpu / bCPUBrain, not an AI controller (clients have none).
 	if (!BattleState.MainPlayer[0]->bIsCpu) BattleState.MainPlayer[0]->Inputs = Input1;
-	else if (const auto CPU = Cast<ANightSkyAIController>(BattleState.MainPlayer[0]->Controller); CPU && !bShouldResimulate)
-		CPU->Update();
+	else if (BattleState.MainPlayer[0]->IsCPUDriven())
+		FNightSkyCPUBrain::Run(BattleState.MainPlayer[0], this, !bShouldResimulate);
 	if (!BattleState.MainPlayer[1]->bIsCpu) BattleState.MainPlayer[1]->Inputs = Input2;
-	else if (const auto CPU = Cast<ANightSkyAIController>(BattleState.MainPlayer[1]->Controller); CPU && !bShouldResimulate)
-		CPU->Update();
+	else if (BattleState.MainPlayer[1]->IsCPUDriven())
+		FNightSkyCPUBrain::Run(BattleState.MainPlayer[1], this, !bShouldResimulate);
 	OnFighterInputs(bShouldResimulate); // Madrone change: training dummy, swap, record / playback (subclass)
 	if (!BattleState.SuperFreezeDuration) UpdateCharacterSystems(); // Madrone change: extensions, interactions
 	else
@@ -1049,6 +1136,20 @@ void ANightSkyGameState::UpdateScreen()
 	ScreenData->MaxZoomOutWidth = ScreenData->DefaultMaxWidth;
 	ScreenData->ZoomOutBeginX = ScreenData->DefaultWidth;
 
+	// Madrone change: tall shot (FScreenData::HoldTallShot).
+	const bool bTallShot = ScreenData->IsTallShot();
+	if (bTallShot)
+	{
+		// Held while anyone is still in the air (last frame's corners; 20 = about 9 cm off the ground).
+		if (!ScreenData->TallShotUntilLanded || ScreenData->HigherObjBottom <= 20) ScreenData->TallShotFrames--;
+		ScreenData->MaxZoomOutWidth = FMath::Max(ScreenData->MaxZoomOutWidth, ScreenData->TallShotMaxWidth);
+	}
+	else
+	{
+		ScreenData->TallShotMaxWidth = 0;
+		ScreenData->TallShotUntilLanded = 0;
+	}
+
 	SetScreenCorners();
 
 	if ((ScreenData->Flags & SCR_Lock) == 0)
@@ -1065,6 +1166,13 @@ void ANightSkyGameState::UpdateScreen()
 			auto HWidth = FMath::Max(ScreenData->ObjHeight - ScreenData->ZoomOutBeginH, 0) + ScreenData->ZoomOutBeginX;
 
 			ScreenData->TargetWidth = FMath::Max(XWidth, FMath::Max(YWidth, HWidth));
+			// Madrone change: tall shot: wide enough that the whole height between the fighters fits on screen (the
+			// visible height is about 9/16 of the width).
+			if (bTallShot)
+			{
+				ScreenData->TargetWidth = FMath::Max(ScreenData->TargetWidth,
+					(ScreenData->ObjTop - ScreenData->ObjBottom) * 21 / 10 + ScreenData->ZoomOutBeginX / 2);
+			}
 			if (ScreenData->TargetWidth < ScreenData->ZoomOutBeginX)
 				ScreenData->TargetWidth = ScreenData->
 					ZoomOutBeginX;
@@ -1096,11 +1204,19 @@ void ANightSkyGameState::UpdateScreen()
 
 			Ratio = Ratio * ScreenData->HigherObjBottom / 1000 - Ratio * TargetOffsetY / 1000;
 			ScreenData->TargetCenterY = FMath::Clamp(Ratio, 0, ScreenData->StageBoundsTop);
+			// Madrone change: tall shot: the camera at the middle of the fighters' height, no stage top. The camera
+			// stands 105 cm x width / default width above the centre (UpdateCamera), so that comes off.
+			if (bTallShot)
+			{
+				const int Middle = ScreenData->ObjBottom + (ScreenData->ObjTop - ScreenData->ObjBottom) / 2;
+				ScreenData->TargetCenterY = FMath::Max(0, Middle - static_cast<int>(static_cast<int64>(ScreenData->TargetWidth) * 191 / 1000));
+			}
 		}
 	}
 
 	const auto Width = ScreenData->TargetWidth - ScreenData->ScreenWorldWidth;
-	ScreenData->WidthVelocity = Width / 14 - 1;
+	// Madrone change: a tall shot keeps up with a fighter going up fast (no speed limits; it still eases).
+	ScreenData->WidthVelocity = bTallShot ? Width / 4 : Width / 14 - 1;
 	ScreenData->ScreenWorldWidth += ScreenData->WidthVelocity;
 
 	auto ScreenXSpeedFrame = 10;
@@ -1142,16 +1258,23 @@ void ANightSkyGameState::UpdateScreen()
 	}
 
 	ScreenData->ScreenWorldCenterY += ScreenData->CenterYVelocity;
+	// Madrone change: tall shot: the centre catches up a quarter of the way every frame.
+	if (bTallShot)
+	{
+		ScreenData->ScreenWorldCenterY += (ScreenData->TargetCenterY - ScreenData->ScreenWorldCenterY) / 4;
+	}
 
 	ScreenData->bTouchingWorldSide = false;
 
-	if (ScreenData->ScreenWorldCenterX + ScreenData->ScreenWorldWidth / 2 >= ScreenData->StageBoundsRight)
+	// Madrone change: a tall shot can be wider than the stage: the centre stays on the fighters (the walls are still the
+	// stage's edges, below).
+	if (!bTallShot && ScreenData->ScreenWorldCenterX + ScreenData->ScreenWorldWidth / 2 >= ScreenData->StageBoundsRight)
 	{
 		ScreenData->ScreenWorldCenterX = ScreenData->StageBoundsRight - ScreenData->ScreenWorldWidth / 2;
 		ScreenData->bTouchingWorldSide = true;
 	}
 
-	if (ScreenData->ScreenWorldCenterX - ScreenData->ScreenWorldWidth / 2 <= ScreenData->StageBoundsLeft)
+	if (!bTallShot && ScreenData->ScreenWorldCenterX - ScreenData->ScreenWorldWidth / 2 <= ScreenData->StageBoundsLeft)
 	{
 		ScreenData->ScreenWorldCenterX = ScreenData->StageBoundsLeft + ScreenData->ScreenWorldWidth / 2;
 		ScreenData->bTouchingWorldSide = true;
@@ -1178,7 +1301,7 @@ void ANightSkyGameState::UpdateScreen()
 	ScreenData->FinalScreenY = ScreenData->ScreenWorldCenterY;
 	ScreenData->FinalScreenWidth = ScreenData->ScreenWorldWidth;
 
-	if (ScreenData->FinalScreenY >= ScreenData->StageBoundsTop - 106)
+	if (!bTallShot && ScreenData->FinalScreenY >= ScreenData->StageBoundsTop - 106) // Madrone change: not in a tall shot
 		ScreenData->FinalScreenY = ScreenData->
 			StageBoundsTop - 106;
 
@@ -1261,6 +1384,9 @@ void ANightSkyGameState::HandlePushCollision() const
 
 void ANightSkyGameState::HandleHitCollision() const
 {
+	// Madrone change: free-move countdown. Nothing hits anything until "Fight" (push collision still runs).
+	if (IsFreeMoveCountdown())
+		return;
 	for (int i = 0; i < SortedObjects.Num(); i++)
 	{
 		if (i == BattleState.ActiveObjectCount)
@@ -1677,7 +1803,8 @@ void ANightSkyGameState::SetScreenBounds() const
 					}
 				}
 
-				if (SortedObjects[i]->PosY >= ScreenData->ScreenBoundsTop * 1000 + SortedObjects[i]->GroundHeight)
+				// Madrone change: nobody is held under the top of the screen in a tall shot (the camera catches up).
+				if (!ScreenData->IsTallShot() && SortedObjects[i]->PosY >= ScreenData->ScreenBoundsTop * 1000 + SortedObjects[i]->GroundHeight)
 				{
 					SortedObjects[i]->PosY = ScreenData->ScreenBoundsTop * 1000 + SortedObjects[i]->GroundHeight;
 				}
@@ -1735,8 +1862,37 @@ void ANightSkyGameState::UpdateCamera()
 	{
 		const auto ScreenData = &BattleState.ScreenData;
 
+		// Madrone change: a tall shot past TallShotMaxCameraDistance stays there and widens the field of view instead
+		// (the 54 degree camera sees about as wide as it is far).
+		int32 CameraDistance = ScreenData->FinalScreenWidth;
+		float FOV = 54.f;
+		if (TallShotMaxCameraDistance > 0 && CameraDistance > TallShotMaxCameraDistance)
+		{
+			const float Ratio = static_cast<float>(CameraDistance) / TallShotMaxCameraDistance;
+			FOV = FMath::Min(TallShotMaxFOV, 2.f * FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(27.f)) * Ratio)));
+			const float Reach = FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(27.f));
+			CameraDistance = FMath::CeilToInt(CameraDistance / Reach);
+		}
+		if (UCameraComponent* Camera = CameraActor->GetCameraComponent(); Camera && !FMath::IsNearlyEqual(Camera->FieldOfView, FOV))
+		{
+			Camera->SetFieldOfView(FOV);
+		}
+		// Madrone change: a camera backed off past the normal shot cuts away what's between it and the fighters.
+		{
+			const float ClipAt = CameraDistance > ScreenData->DefaultMaxWidth && TallShotClearLane > 0.f
+				? CameraDistance * OBJ_SCALE - TallShotClearLane : 0.f;
+			if (ClipAt > 0.f && !TallShotModifier)
+			{
+				if (const APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0); PC && PC->PlayerCameraManager)
+				{
+					TallShotModifier = Cast<UNSETallShotCameraModifier>(
+						PC->PlayerCameraManager->AddNewCameraModifier(UNSETallShotCameraModifier::StaticClass()));
+				}
+			}
+			if (TallShotModifier) TallShotModifier->NearClip = ClipAt;
+		}
 		BattleState.CameraPosition = BattleSceneTransform.GetRotation().RotateVector(
-				FVector(ScreenData->FinalScreenX * OBJ_SCALE, ScreenData->FinalScreenWidth * OBJ_SCALE,
+				FVector(ScreenData->FinalScreenX * OBJ_SCALE, CameraDistance * OBJ_SCALE,
 				        ScreenData->FinalScreenY * OBJ_SCALE - ScreenData->ScreenYZoom + CameraYOffset)) + BattleSceneTransform.
 			GetLocation();
 		BattleState.CameraPosition.Z += GetCameraFloorOffset(BattleState.CameraPosition);
@@ -1751,7 +1907,7 @@ void ANightSkyGameState::UpdateCamera()
 				FVector(0, 1080, 175)) + BattleSceneTransform.GetLocation();
 			SequenceCameraActor->SetActorLocation(SequenceCameraLocation);
 			if (const auto PlayerController = UGameplayStatics::GetPlayerController(GetWorld(), 0); IsValid(
-				PlayerController))
+				PlayerController) && bControlsLocalCamera)
 			{
 				PlayerController->SetViewTargetWithBlend(CameraActor);
 			}
@@ -1903,6 +2059,8 @@ void ANightSkyGameState::PlayLevelSequence(APlayerObject* Target, APlayerObject*
 	if (SequenceActor != nullptr)
 	{
 		SequenceActor->GetSequencePlayer()->Stop();
+		// A watched fight's super plays where it is, without cutting this machine's camera to it.
+		SequenceActor->GetSequencePlayer()->SetDisableCameraCuts(!bControlsLocalCamera);
 		SequenceActor->SetSequence(Sequence);
 		for (int i = 0; i < Sequence->GetMovieScene()->GetPossessableCount(); i++)
 		{
@@ -1983,9 +2141,10 @@ void ANightSkyGameState::StopLevelSequence()
 
 void ANightSkyGameState::CameraShake(const TSubclassOf<UCameraShakeBase>& Pattern, float Scale) const
 {
-	if (Pattern)
+	if (Pattern && bControlsLocalCamera)
 	{
 		const auto PlayerCameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0);
+		if (!PlayerCameraManager) return;
 		PlayerCameraManager->StopAllCameraShakes();
 		PlayerCameraManager->StartCameraShake(Pattern, Scale);
 	}
@@ -2406,8 +2565,17 @@ bool ANightSkyGameState::CanTag(const APlayerObject* InPlayer, int TeamIndex) co
 	return true;
 }
 
+void ANightSkyGameState::SetTestInputs(int32 PlayerIndex, int32 Inputs, bool bOverride)
+{
+	// Madrone change: see the header
+	if (PlayerIndex < 0 || PlayerIndex > 1) return;
+	TestInputs[PlayerIndex] = Inputs;
+	bTestInputOverride[PlayerIndex] = bOverride;
+}
+
 int ANightSkyGameState::GetLocalInputs(int Index) const
 {
+	if (Index >= 0 && Index <= 1 && bTestInputOverride[Index]) return TestInputs[Index]; // Madrone change: test hook
 	// Any controller with a battle input component works (ANightSkyPlayerController always has one).
 	if (const UNightSkyBattleInputComponent* BattleInput = UNightSkyBattleInputComponent::FindOn(
 		UGameplayStatics::GetPlayerController(GetWorld(), Index)))
@@ -3057,6 +3225,15 @@ void ANightSkyGameState::InitCharacterSystems()
 			Extension->GameState = this;
 			Fighter->CharacterExtensions.Add(Extension);
 		}
+		for (const UNSECharacterExtension* Template : Fighter->CharacterExtensionTemplates)
+		{
+			if (!Template) continue;
+			UNSECharacterExtension* Extension = NewObject<UNSECharacterExtension>(Fighter, Template->GetClass(), NAME_None, RF_NoFlags,
+				const_cast<UNSECharacterExtension*>(Template));
+			Extension->Owner = Fighter;
+			Extension->GameState = this;
+			Fighter->CharacterExtensions.Add(Extension);
+		}
 	}
 
 	// Pairs: Battle Rules' sets, this game state's, then every fighter's CHR_ list (Character A empty = that character).
@@ -3253,6 +3430,19 @@ int32 ANightSkyGameState::ModifyCooldownByExtensions(const APlayerObject* Fighte
 	return Frames;
 }
 
+void ANightSkyGameState::GetHudControlPrompts(const bool IsP1, TArray<FNSEHudControlPrompt>& OutPrompts) const
+{
+	OutPrompts = ExtraHudControlPrompts[IsP1 ? 0 : 1];
+	for (const APlayerObject* Fighter : GetTeam(IsP1))
+	{
+		if (!Fighter) continue;
+		for (const UNSECharacterExtension* Extension : Fighter->CharacterExtensions)
+		{
+			if (Extension) Extension->GetHudControlPrompts(OutPrompts);
+		}
+	}
+}
+
 bool ANightSkyGameState::CanTagByExtensions(const APlayerObject* Out, const APlayerObject* In) const
 {
 	if (Out)
@@ -3350,7 +3540,8 @@ void ANightSkyGameState::ShowBattleSubtitle(const FText Speaker, const FText Lin
 	ShownSubtitleKeys.Add(Key);
 	SubtitleLog.Add(Speaker.IsEmpty() ? Line.ToString() : Speaker.ToString() + TEXT(": ") + Line.ToString());
 	UE_LOG(LogNightSkyEngine, Log, TEXT("Battle subtitle (frame %d): %s: %s"), BattleState.FrameNumber, *Speaker.ToString(), *Line.ToString());
-	if (UNSEBattleSubtitleWidget* Widget = GetBattleSubtitleWidget()) Widget->ShowSubtitle(Speaker, Line, Seconds);
+	// a watched fight's lines don't cover the screen of whoever is watching it
+	if (UNSEBattleSubtitleWidget* Widget = bControlsLocalCamera ? GetBattleSubtitleWidget() : nullptr) Widget->ShowSubtitle(Speaker, Line, Seconds);
 	OnBattleSubtitleShown.Broadcast(this, Speaker, Line, SpeakerObject, Seconds);
 }
 

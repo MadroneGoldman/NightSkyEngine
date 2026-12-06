@@ -58,9 +58,13 @@ void AFighterMultiplayerRunner::BeginPlay()
 
 void AFighterMultiplayerRunner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	// Madrone change: the session closes with the runner (it leaked, and its socket/players with it)
+	if (ggpo) GGPONet::ggpo_close_session(ggpo);
+	ggpo = nullptr;
 	Super::EndPlay(EndPlayReason);
 
 	delete connectionManager;
+	connectionManager = nullptr;
 }
 
 
@@ -132,7 +136,7 @@ bool AFighterMultiplayerRunner::LogGameState(const char* filename, unsigned char
 
 void AFighterMultiplayerRunner::FreeBuffer(void* buffer)
 {
-	delete[] static_cast<char*>(buffer);
+	FMemory::Free(buffer); // Madrone change: SaveGameStateCallback allocates with FMemory::Malloc (was delete[])
 }
 
 bool AFighterMultiplayerRunner::AdvanceFrameCallback(int flag)

@@ -57,6 +57,8 @@ UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Universal_TagIn);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Universal_RoundWin);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Universal_RoundLose);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Universal_MatchWin);
+// Madrone change: round 1 carried over from the overworld (UCarryOverState)
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Universal_CarryOver);
 
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_BattleObject_KO_S);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_BattleObject_KO_M);

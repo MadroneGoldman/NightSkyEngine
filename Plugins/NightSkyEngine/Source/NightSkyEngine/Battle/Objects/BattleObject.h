@@ -307,6 +307,13 @@ struct FWallBounceData
 	// Determines if wall bounce can happen anywhere, or only in stage corner.
 	UPROPERTY(BlueprintReadWrite)
 	bool WallBounceInCornerOnly = false;
+	/*
+	 * Madrone change: ricochet like a Smash Bros wall bounce. The bounce takes the speed the fighter hits the wall with,
+	 * turns the x speed around and keeps WallBounceXRate / WallBounceYRate percent of it, instead of using
+	 * WallBounceXSpeed / WallBounceYSpeed. Make one with ABattleObject::MakeRicochetWallBounce.
+	 */
+	UPROPERTY(BlueprintReadWrite)
+	bool WallBounceRicochet = false;
 };
 
 /*
@@ -1019,6 +1026,14 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="Witch")
 	bool bSkipCounterHitColor = false;
 
+	/** Madrone change: presentation-only offset added to where the object is drawn (world space, cm) and to its yaw
+	 * (degrees). Used to start a fighter exactly where its overworld character stood and slide it onto its battle spot
+	 * (WitchTools Docs/SeamlessBattleStart.md). Not rollback state: whoever sets it fades it out over real time. */
+	UPROPERTY(Transient, BlueprintReadWrite, Category="Witch")
+	FVector CosmeticWarpOffset = FVector::ZeroVector;
+	UPROPERTY(Transient, BlueprintReadWrite, Category="Witch")
+	float CosmeticWarpYaw = 0.f;
+
 	UPROPERTY(SaveGame)
 	TArray<ABattleObject*> ObjectsToIgnoreHitsFrom;
 
@@ -1177,6 +1192,17 @@ public:
 	//adds x speed
 	UFUNCTION(BlueprintCallable)
 	void AddSpeedXRaw(int InSpeedX);
+	/**
+	 * Madrone change: wall bounce data for a Smash Bros style ricochet, for a hit data's Wall Bounce. The fighter bounces
+	 * off the wall with the speed it hit it with, x turned around, keeping SpeedKeptPercent of it.
+	 * @param Count How many times the fighter bounces.
+	 * @param SpeedKeptPercent Percent of the speed kept after each bounce (both x and y).
+	 * @param Hitstop Hitstop on each bounce.
+	 * @param bInCornerOnly Bounce only in the stage corner.
+	 */
+	UFUNCTION(BlueprintPure, Category="Hit", meta=(AdvancedDisplay="Hitstop,bInCornerOnly"))
+	static FWallBounceData MakeRicochetWallBounce(int32 Count = 1, int32 SpeedKeptPercent = 80, int32 Hitstop = 6,
+		bool bInCornerOnly = false);
 	//gets y center
 	UFUNCTION(BlueprintPure)
 	int32 GetPosYCenter() const;
@@ -1316,6 +1342,15 @@ public:
 	//attaches object to skeletal socket
 	UFUNCTION(BlueprintCallable)
 	void AttachToSocketOfObject(FName InSocketName, FVector Offset, FVector RotationOffset, EObjType ObjType);
+
+	/**
+	 * Madrone change: a tall shot, for moves that send someone far up (a launcher, a super jump): for at least Frames
+	 * the screen zooms out to keep every fighter in view (up to MaxWidth screen units; the normal screen is 1280), goes
+	 * as high as they do and nobody is held under the top of the screen. bUntilEveryoneLands: it also lasts until
+	 * everyone is back on the ground. Calling it again extends it. Rollback-safe (screen state).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	void HoldTallShot(int32 Frames = 20, int32 MaxWidth = 20000, bool bUntilEveryoneLands = false);
 	//detaches object from skeletal socket
 	UFUNCTION(BlueprintCallable)
 	void DetachFromSocket();

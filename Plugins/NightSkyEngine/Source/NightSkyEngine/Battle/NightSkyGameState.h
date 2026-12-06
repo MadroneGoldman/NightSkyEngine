@@ -169,6 +169,23 @@ struct FScreenData
 	int StageBoundsRight = 3200;
 	UPROPERTY(EditAnywhere)
 	int StageBoundsTop = 5400;
+
+	/** Madrone change: a tall shot (a launcher that sends a fighter far up): while TallShotFrames > 0 the screen zooms out
+	 * to keep every fighter in view up to TallShotMaxWidth, goes as high as they do (no stage top) and nobody is held
+	 * under the top of the screen. Counts down by itself, and with TallShotUntilLanded it doesn't count down while anyone
+	 * is in the air. Started by ABattleObject::HoldTallShot. Rollback state like the rest of the screen. */
+	int TallShotFrames = 0;
+	int TallShotMaxWidth = 0;
+	int TallShotUntilLanded = 0;
+
+	void HoldTallShot(const int Frames, const int MaxWidth, const bool bUntilLanded = false)
+	{
+		TallShotFrames = FMath::Max(TallShotFrames, Frames);
+		TallShotMaxWidth = FMath::Max(TallShotMaxWidth, MaxWidth);
+		if (bUntilLanded) TallShotUntilLanded = 1;
+	}
+
+	bool IsTallShot() const { return TallShotFrames > 0; }
 };
 
 USTRUCT(BlueprintType)
@@ -264,6 +281,9 @@ struct FBattleState
 	int32 MaxRoundCount;
 	UPROPERTY(BlueprintReadOnly)
 	int32 MaxTimeUntilRoundStart;
+	// Madrone change: fighters move freely (no attacks, no hits) during the round-start countdown. Constant for a match.
+	UPROPERTY(BlueprintReadOnly)
+	bool bFreeMoveCountdown = true;
 	UPROPERTY(EditAnywhere)
 	int32 MaxFadeTimer = 12;
 };
@@ -365,6 +385,11 @@ public:
 	/** Madrone change: true when the subclass drives the training dummy itself, so Night Sky's own training dummy
 	 * (player 2 held neutral, A while stunned) stays out of the way. */
 	virtual bool ControlsTrainingDummy() const { return false; }
+	// Madrone change: true while the round-start countdown runs and fighters may move but not attack or hit.
+	bool IsFreeMoveCountdown() const
+	{
+		return BattleState.bFreeMoveCountdown && BattleState.BattlePhase == EBattlePhase::Battle && BattleState.TimeUntilRoundStart > 0;
+	}
 	/** Madrone change: training "auto guard" (as Ikemen GO's training flag): true makes Defender's block check count back as
 	 * held, standing or crouching to match the attack. The defender still needs a state that may block (ENB_Block). */
 	virtual bool ShouldAutoGuard(const APlayerObject* Defender) const { return false; }
@@ -421,6 +446,13 @@ public:
 	/** The cooldown Fighter's extensions give it (ModifyCooldown). */
 	int32 ModifyCooldownByExtensions(const APlayerObject* Fighter, int32 Frames) const;
 	bool CanTagByExtensions(const APlayerObject* Out, const APlayerObject* In) const;
+
+	/** Madrone change: the HUD's control lines for a side: ExtraHudControlPrompts, then the side's fighters'
+	 * extensions' GetHudControlPrompts. */
+	void GetHudControlPrompts(bool IsP1, TArray<struct FNSEHudControlPrompt>& OutPrompts) const;
+	/** Madrone change: control lines set by the game for a side (e.g. a co-op fight's "2BD TAG" / "BD ASSIST"),
+	 * presentation only. [0] = player 1. */
+	TArray<struct FNSEHudControlPrompt> ExtraHudControlPrompts[2];
 	bool CanCallAssistByExtensions(const APlayerObject* Caller, const APlayerObject* Assist) const;
 	/** Extra teammate bars (and recoloured real ones) for a side, from its fighters' extensions. HUD only. */
 	void GatherTeammateBars(bool bIsP1, TArray<FNSETeammateBar>& OutVirtual, TArray<FNSETeammateBar>& OutRealOverrides) const;
@@ -528,6 +560,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float CameraYOffset = 105.0f;
 
+	/** Madrone change: in a tall shot (FScreenData::HoldTallShot) the camera backs off at most this far (screen units,
+	 * like the screen width: 1280 is the normal shot) and widens its field of view for the rest, so it stays in the
+	 * stage's open lane instead of backing into the scenery behind it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera|Tall Shot")
+	int32 TallShotMaxCameraDistance = 4500;
+
+	/** Madrone change: the widest field of view a tall shot may use (degrees; the normal battle camera is 54). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera|Tall Shot", meta=(ClampMin="54", ClampMax="150"))
+	float TallShotMaxFOV = 100.f;
+
+	/** Madrone change: while a tall shot's camera is backed off, everything nearer to it than this far in front of the
+	 * fighters (cm) is cut away (a near clip plane on the local view), so trees and walls between don't block it.
+	 * 0: nothing is cut. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera|Tall Shot", meta=(ClampMin="0"))
+	float TallShotClearLane = 600.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UNSETallShotCameraModifier> TallShotModifier;
+
 	UPROPERTY()
 	class AFighterLocalRunner* FighterRunner = nullptr;;
 	UPROPERTY(BlueprintReadWrite)
@@ -535,6 +586,13 @@ public:
 	// Madrone change: training skips the intro, whose end runs the HUD widgets' RoundInitImplementation (teammate health
 	// bars, player names). UpdateHUD runs it once instead, when the widgets have been built. Presentation only.
 	bool bHudRoundInitPending = false;
+
+	/** Madrone change: start in the Battle phase without intros (a fight continuing an overworld moment, where the
+	 * fighters finish their own animations instead). Set before Init. */
+	UPROPERTY(Transient, BlueprintReadWrite, Category="Battle Start")
+	bool bSkipIntros = false;
+	/** Madrone change: applies the main players' StartCarryOver on round 1 (see FNSEStartCarryOver). */
+	void ApplyStartCarryOver();
 
 	/** Madrone change: the battle HUD style when no fighter asks for one (e.g. a boss arena's game state). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HUD")
@@ -574,6 +632,17 @@ public:
 	 */
 	UPROPERTY(BlueprintReadOnly, Category="NightSky")
 	bool bIsSubGameState = false;
+
+	/**
+	 * Madrone change: this fight drives the local player's view (camera, shakes, super sequences' camera cuts). Off for
+	 * a fight this machine only watches (WitchTools multiplayer): it plays in the world while the player keeps their
+	 * own camera. Get() from outside any fight prefers the fight with this on.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category="NightSky")
+	bool bControlsLocalCamera = true;
+
+	/** Madrone change: a battle is running on this game state (a reused overworld one isn't between fights). */
+	virtual bool IsBattleRunning() const { return true; }
 
 	virtual void PostInitializeComponents() override;
 
@@ -690,6 +759,15 @@ public:
 	void RollbackStartAudio(int32 InFrame);
 
 	int GetLocalInputs(int Index) const; //get local inputs from player controller
+
+	// Madrone change: test hook. While set, a local player's inputs (INP_* bits, screen directions) come from here instead
+	// of their controller, and go through the runner (GGPO, synctest) like real input: scripted tests drive fighters
+	// without injected keys (unreliable in a background editor) or state jumps outside the rollback frame.
+	UFUNCTION(BlueprintCallable, Category="Testing")
+	void SetTestInputs(int32 PlayerIndex, int32 Inputs, bool bOverride = true);
+
+	int32 TestInputs[2] = { 0, 0 };
+	bool bTestInputOverride[2] = { false, false };
 	void SetOtherChecksum(uint32 RemoteChecksum, int32 InFrame);
 
 	UFUNCTION(BlueprintCallable)

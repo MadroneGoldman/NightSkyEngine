@@ -23,6 +23,9 @@ ANightSkyWTGameState::ANightSkyWTGameState()
 {
 	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
+	// An overworld fight is built on every machine that plays or watches it (WitchTools Docs/Multiplayer.md): the
+	// server's copy must not replicate as an extra game state on clients.
+	bReplicates = false;
 	BattleSceneTransform = FTransform();
 	bIsBattling = false;
 	bIsMatchEnd = false;
@@ -98,10 +101,11 @@ void ANightSkyWTGameState::Init(APlayerObject* P1, APlayerObject* P2,APlayerObje
 		P2->SetActorTransform(BattleSceneTransform);
 		P2->PlayerFlags |= PLF_IsOnScreen;
 		SortedObjects.Add(P2);
-		// Madrone change: under the synctest runner the opponents are local players (recorded inputs), since NSE's CPU
-		// runs outside rollback and a synctest can only pass without it.
-		P2->bIsCpu = !GameInstance || GameInstance->FighterRunner != SyncTest;
+		// Madrone change: the CPU runs inside rollback now (FNightSkyCPUBrain, state in APlayerObject::CPUState), so it's a
+		// CPU under the synctest runner too (it used to be a local player there)
+		P2->bIsCpu = true;
 		P2->SpawnDefaultController();
+		P2->bCPUBrain = true; // Madrone change: the CPU brain plays it while bIsCpu, on every machine (clients have no AI controller)
 		P2->InitPlayer();
 		P2->GameState = this;
 		P2->AddTickPrerequisiteActor(this);
@@ -127,8 +131,9 @@ void ANightSkyWTGameState::Init(APlayerObject* P1, APlayerObject* P2,APlayerObje
 				Players.Add(P2Ally);
 				P2Ally->SetActorTransform(BattleSceneTransform);
 				SortedObjects.Add(P2Ally);
-				P2Ally->bIsCpu = !GameInstance || GameInstance->FighterRunner != SyncTest; // Madrone change
+				P2Ally->bIsCpu = true; // Madrone change: a CPU under the synctest runner too (see P2)
 				P2Ally->SpawnDefaultController();
+				P2Ally->bCPUBrain = true; // Madrone change
 				P2Ally->InitPlayer();
 				P2Ally->GameState = this;
 				P2Ally->AddTickPrerequisiteActor(this);

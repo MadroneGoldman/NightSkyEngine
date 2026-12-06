@@ -26,6 +26,7 @@ public:
 	
 	UPROPERTY(BlueprintReadOnly)
 	bool bIsBattling;
+	virtual bool IsBattleRunning() const override { return bIsBattling; }
 
 	UPROPERTY()
 	FOnBattleEndDelegate OnBattleEndDelegate;

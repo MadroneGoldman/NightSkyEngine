@@ -12,6 +12,8 @@
 #include "Components/SizeBox.h"
 #include "Components/Border.h"
 #include "Components/Image.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Blueprint/WidgetTree.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -165,6 +167,8 @@ void UNickBattleHudTop::BuildCooldownPanels()
 	FSlateFontInfo Font;
 	if (const UTextBlock* Name = Cast<UTextBlock>(GetWidgetFromName(TEXT("P1Name")))) Font = Name->GetFont();
 	Font.Size = 22;
+	PromptFont = Font;
+	PromptFont.Size = 18;
 	for (int32 Side = 0; Side < 2; Side++)
 	{
 		const bool bRight = Side == 1;
@@ -209,6 +213,14 @@ void UNickBattleHudTop::BuildCooldownPanels()
 		AssistShade[Side] = Shade;
 		AssistText[Side] = Seconds;
 		Assist->SetVisibility(ESlateVisibility::Collapsed);
+
+		// Madrone change: control prompts beside the assist portrait (a P2 row is right-aligned, so they go first there)
+		UVerticalBox* Prompts = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		UHorizontalBoxSlot* PromptSlot = Cast<UHorizontalBoxSlot>(bRight ? Row->InsertChildAt(0, Prompts) : Row->AddChild(Prompts));
+		PromptSlot->SetVerticalAlignment(VAlign_Top);
+		PromptSlot->SetPadding(FMargin(bRight ? 0.f : 10.f, 0.f, bRight ? 10.f : 0.f, 0.f));
+		Prompts->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		PromptBox[Side] = Prompts;
 	}
 }
 
@@ -253,9 +265,36 @@ void UNickBattleHudTop::RefreshCooldownPanels()
 	}
 }
 
+void UNickBattleHudTop::RefreshControlPrompts(const ANightSkyGameState* GameState)
+{
+	for (int32 Side = 0; Side < 2; Side++)
+	{
+		if (!PromptBox[Side]) continue;
+		TArray<FNSEHudControlPrompt> Prompts;
+		if (GameState) GameState->GetHudControlPrompts(Side == 0, Prompts);
+		if (Prompts == ShownPrompts[Side]) continue;
+		ShownPrompts[Side] = Prompts;
+		PromptBox[Side]->ClearChildren();
+		for (const FNSEHudControlPrompt& Prompt : Prompts)
+		{
+			UTextBlock* Line = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+			Line->SetFont(PromptFont);
+			// a lock mark the pixel font has (no emoji)
+			Line->SetText(Prompt.bLocked ? FText::Format(INVTEXT("[X] {0}"), Prompt.Text) : Prompt.Text);
+			Line->SetColorAndOpacity(FSlateColor(Prompt.bLocked ? Prompt.Color * FLinearColor(0.6f, 0.6f, 0.6f, 1.f) : Prompt.Color));
+			Line->SetShadowOffset(FVector2D(2.f, 2.f));
+			Line->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.85f));
+			Line->SetJustification(Side == 0 ? ETextJustify::Left : ETextJustify::Right);
+			UVerticalBoxSlot* LineSlot = PromptBox[Side]->AddChildToVerticalBox(Line);
+			LineSlot->SetHorizontalAlignment(Side == 0 ? HAlign_Left : HAlign_Right);
+		}
+	}
+}
+
 void UNickBattleHudTop::NativeTick(const FGeometry& MyGeometry, const float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	RefreshControlPrompts(FindGameState()); // Madrone change
 	if (bCooldownPanelsRefreshed)
 	{
 		// an assist joined or changed since the last refresh

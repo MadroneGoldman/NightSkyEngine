@@ -10,6 +10,7 @@
 class ANightSkyGameState;
 class UState;
 class APlayerObject;
+class FNightSkyCPUBrain; // Madrone change
 
 UCLASS()
 class NIGHTSKYENGINE_API ANightSkyAIController : public AAIController
@@ -30,15 +31,10 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
-	static constexpr int InputCountLimit = 2;
+	// Madrone change: the CPU's state (target state, wait and input counts, block) moved to the fighter's CPUState
+	// (FNSECPUState, rolled back) and its decisions to FNightSkyCPUBrain, which the game state runs every frame.
+	FNightSkyCPUBrain MakeBrain() const;
 
-	UPROPERTY()
-	UState* TargetState{};
-	int WaitCount = 0;
-	int WaitLimit = 7;
-	int InputCount = 0;
-	bool bBlock = false;
-	
 public:
 	// Called every frame
 	void Update();

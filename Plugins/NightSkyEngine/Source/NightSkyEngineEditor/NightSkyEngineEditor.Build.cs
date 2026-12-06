@@ -36,6 +36,8 @@ public class NightSkyEngineEditor : ModuleRules
                 "ContentBrowser",
                 "InputCore",
                 "ToolMenus",
+                "AssetTools", // Madrone change: character portrait texture
+                "RenderCore", // Madrone change: character portrait capture
             }
         );
     }

@@ -2,6 +2,7 @@
 
 #include "UI/NSEStyleManager.h"
 #include "InputConditionListCustomization.h"
+#include "PrimaryCharaDataCustomization.h"
 #include "PropertyEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "FNightSkyEngineEditorModule"
@@ -16,6 +17,9 @@ void FNightSkyEngineEditorModule::StartupModule()
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditor.RegisterCustomPropertyTypeLayout("InputConditionList",
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FInputConditionListCustomization::MakeInstance));
+	// Madrone change: Generate Character Portrait at the top of Primary Chara Data assets
+	PropertyEditor.RegisterCustomClassLayout("PrimaryCharaData",
+		FOnGetDetailCustomizationInstance::CreateStatic(&FPrimaryCharaDataCustomization::MakeInstance));
 	PropertyEditor.NotifyCustomizationModuleChanged();
 }
 
@@ -30,6 +34,7 @@ void FNightSkyEngineEditorModule::ShutdownModule()
 	if (FPropertyEditorModule* PropertyEditor = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 	{
 		PropertyEditor->UnregisterCustomPropertyTypeLayout("InputConditionList");
+		PropertyEditor->UnregisterCustomClassLayout("PrimaryCharaData");
 		PropertyEditor->NotifyCustomizationModuleChanged();
 	}
 }

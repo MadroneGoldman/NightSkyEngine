@@ -55,6 +55,31 @@ struct NIGHTSKYENGINE_API FNSETeammateBar
 };
 
 /**
+ * Madrone change: a short line under a side's names on the battle HUD saying who controls what ("2BD TAG" in a
+ * player's colour, "TAG LOCKED: ROUND 2"). Presentation only.
+ */
+USTRUCT(BlueprintType)
+struct NIGHTSKYENGINE_API FNSEHudControlPrompt
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Prompt")
+	FText Text;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Prompt")
+	FLinearColor Color = FLinearColor::White;
+
+	/** Drawn dimmed, with a lock mark. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Prompt")
+	bool bLocked = false;
+
+	bool operator==(const FNSEHudControlPrompt& Other) const
+	{
+		return Text.EqualTo(Other.Text) && Color == Other.Color && bLocked == Other.bLocked;
+	}
+};
+
+/**
  * Madrone change: a character's own battle system ("unique mechanic"), made per fighter from its CHR_ asset's
  * Character Extensions list (or the fighter Blueprint's), and kept for the whole match.
  *
@@ -177,4 +202,9 @@ public:
 	 * that state now (if it can), instead of choosing. E.g. a tag out state. CPU decisions run outside rollback (NSE). */
 	UFUNCTION(BlueprintNativeEvent, Category="Character Extension|CPU")
 	FGameplayTag GetCPUForcedState();
+
+	/** Lines the HUD shows under the owner's side's names (who may tag or assist). Asked every frame for every fighter
+	 * of the side; read rollback state only. */
+	UFUNCTION(BlueprintNativeEvent, Category="Character Extension|HUD")
+	void GetHudControlPrompts(TArray<FNSEHudControlPrompt>& OutPrompts) const;
 };

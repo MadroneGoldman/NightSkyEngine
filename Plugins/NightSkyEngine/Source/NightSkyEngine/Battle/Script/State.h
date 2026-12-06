@@ -369,6 +369,19 @@ struct FStateCPUData
 	bool bUsesResource;
 	UPROPERTY(EditAnywhere)
 	bool bInvuln;
+	/**
+	 * Madrone change: how much the CPU likes this move. Added (between half and one and a half times this) to its weight
+	 * whenever it's an option, so it wins over other moves that fit the moment. 0 = no preference; 50-150 = usually picked.
+	 * A CPU Profile can favor moves per fight and round on top of this.
+	 */
+	UPROPERTY(EditAnywhere)
+	int32 FavorWeight = 0;
+
+	/** Madrone change: while the CPU is in this state, it only cancels into the state's chain cancel options (Add Chain
+	 * Cancel Option), not supers or other specials: a launcher whose follow-ups should come out, not a super that fits
+	 * sooner. */
+	UPROPERTY(EditAnywhere)
+	bool bOnlyChainCancels = false;
 };
 
 /**

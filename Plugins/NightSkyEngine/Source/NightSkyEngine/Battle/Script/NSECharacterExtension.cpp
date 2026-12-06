@@ -38,3 +38,4 @@ bool UNSECharacterExtension::IsVictorySequenceRunning_Implementation() const { r
 void UNSECharacterExtension::GetVirtualTeammateBars_Implementation(TArray<FNSETeammateBar>& OutBars) const {}
 bool UNSECharacterExtension::GetOwnBarColor_Implementation(FLinearColor& OutColor) const { return false; }
 FGameplayTag UNSECharacterExtension::GetCPUForcedState_Implementation() { return FGameplayTag(); }
+void UNSECharacterExtension::GetHudControlPrompts_Implementation(TArray<FNSEHudControlPrompt>& OutPrompts) const {}

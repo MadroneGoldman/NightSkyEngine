@@ -1471,7 +1471,14 @@ FHitData ABattleObject::InitHitDataByAttackLevel(bool IsCounter)
 	if (CounterHit.WallBounce.WallBounceStop == INT_MAX)
 		CounterHit.WallBounce.WallBounceStop = NormalHit.WallBounce.WallBounceStop;
 	if (CounterHit.WallBounce.WallBounceCount == -1)
+	{
 		CounterHit.WallBounce.WallBounceCount = NormalHit.WallBounce.WallBounceCount;
+		// Madrone change: a counter hit with no wall bounce of its own bounces like the normal hit.
+		CounterHit.WallBounce.WallBounceRicochet = NormalHit.WallBounce.WallBounceRicochet;
+		CounterHit.WallBounce.WallBounceInCornerOnly = NormalHit.WallBounce.WallBounceInCornerOnly;
+		if (CounterHit.WallBounce.WallBounceUntech == INT_MAX)
+			CounterHit.WallBounce.WallBounceUntech = NormalHit.WallBounce.WallBounceUntech;
+	}
 	if (CounterHit.WallBounce.WallBounceXSpeed == INT_MAX)
 		CounterHit.WallBounce.WallBounceXSpeed = NormalHit.WallBounce.WallBounceXSpeed;
 	if (CounterHit.WallBounce.WallBounceXRate == INT_MAX)
@@ -2021,14 +2028,14 @@ void ABattleObject::UpdateVisualsNoRollback()
 			FRotator Rotation = FRotator(AnglePitch_x1000 / 1000, AngleYaw_x1000 / 1000, AngleRoll_x1000 / 1000);
 			if (Direction == DIR_Left)
 				Rotation.Pitch = 180 - Rotation.Pitch + 180;
-			SetActorRotation(
+			SetActorRotation(FQuat(FVector::UpVector, FMath::DegreesToRadians(CosmeticWarpYaw)) * // Madrone change: warp
 				GameState->BattleSceneTransform.GetRotation() * (Rotation.Quaternion() * FlipRotation.
 					Quaternion() * ObjectRotation.Quaternion()));
 			FVector Location = FVector(static_cast<float>(PosX) / COORD_SCALE, static_cast<float>(PosZ) / COORD_SCALE,
 									   static_cast<float>(PosY) / COORD_SCALE) + ObjectOffset;
 			Location = GameState->BattleSceneTransform.GetRotation().RotateVector(Location) + GameState->
 				BattleSceneTransform.GetLocation();
-			SetActorLocation(Location);
+			SetActorLocation(Location + CosmeticWarpOffset); // Madrone change: see CosmeticWarpOffset
 		}
 		else
 		{
@@ -2712,6 +2719,20 @@ void ABattleObject::ApplyRootMotion()
 	PrevRootMotionX = 0;
 	PrevRootMotionY = 0;
 	PrevRootMotionZ = 0;
+}
+
+// Madrone change
+FWallBounceData ABattleObject::MakeRicochetWallBounce(int32 Count, int32 SpeedKeptPercent, int32 Hitstop, bool bInCornerOnly)
+{
+	FWallBounceData Data;
+	Data.WallBounceCount = Count;
+	Data.WallBounceRicochet = true;
+	Data.WallBounceXRate = SpeedKeptPercent;
+	Data.WallBounceYRate = SpeedKeptPercent;
+	Data.WallBounceStop = Hitstop;
+	Data.WallBounceUntech = 0; // keep the untech the fighter had left
+	Data.WallBounceInCornerOnly = bInCornerOnly;
+	return Data;
 }
 
 void ABattleObject::SetSpeedXRaw(int InSpeedX)
@@ -3467,6 +3488,7 @@ void ABattleObject::CreateCommonParticle(FGameplayTag Name, EPosType PosType, FV
 					BattleSceneTransform.GetLocation();
 				UNiagaraComponent* NiagaraComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 					this, ParticleStruct.ParticleSystem, FinalLocation, Rotation, GetActorScale());
+				if (!NiagaraComponent) return; // none without a renderer (headless watchers and servers)
 				GameState->ParticleManager->BattleParticles.Add(FBattleParticle(NiagaraComponent, nullptr));
 				NiagaraComponent->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
 				NiagaraComponent->SetDesiredAge(0);
@@ -3563,6 +3585,7 @@ void ABattleObject::CreateCharaParticle(FGameplayTag Name, EPosType PosType, FVe
 					BattleSceneTransform.GetLocation();
 				UNiagaraComponent* NiagaraComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 					this, ParticleStruct.ParticleSystem, FinalLocation, Rotation, GetActorScale());
+				if (!NiagaraComponent) return; // none without a renderer (headless watchers and servers)
 				GameState->ParticleManager->BattleParticles.Add(FBattleParticle(NiagaraComponent, nullptr));
 				NiagaraComponent->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
 				NiagaraComponent->SetDesiredAge(0);
@@ -3601,6 +3624,7 @@ void ABattleObject::LinkCommonParticle(FGameplayTag Name)
 				LinkedParticle = UNiagaraFunctionLibrary::SpawnSystemAttached(
 					ParticleStruct.ParticleSystem, RootComponent, FName(), FVector(), FRotator(),
 					EAttachLocation::SnapToTargetIncludingScale, true);
+				if (!LinkedParticle) return; // none without a renderer (headless watchers and servers)
 				LinkedParticle->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
 				LinkedParticle->SetDesiredAge(0);
 				GameState->ParticleManager->BattleParticles.Add(FBattleParticle(LinkedParticle, this));
@@ -3634,6 +3658,7 @@ void ABattleObject::LinkCharaParticle(FGameplayTag Name)
 				LinkedParticle = UNiagaraFunctionLibrary::SpawnSystemAttached(
 					ParticleStruct.ParticleSystem, RootComponent, FName(), FVector(), FRotator(),
 					EAttachLocation::SnapToTargetIncludingScale, true);
+				if (!LinkedParticle) return; // none without a renderer (headless watchers and servers)
 				LinkedParticle->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
 				LinkedParticle->SetDesiredAge(0);
 				GameState->ParticleManager->BattleParticles.Add(FBattleParticle(LinkedParticle, this));
@@ -3728,6 +3753,12 @@ void ABattleObject::AttachToSocketOfObject(FName InSocketName, FVector Offset, F
 	
 	// Madrone change: no left-hand socket name any more. The mirror partner bone is found per mesh by FSocketMirror,
 	// from the fighter's mirror table (or its naming rules), when the fighter faces left.
+}
+
+void ABattleObject::HoldTallShot(const int32 Frames, const int32 MaxWidth, const bool bUntilEveryoneLands)
+{
+	// Madrone change: see the declaration.
+	if (GameState) GameState->BattleState.ScreenData.HoldTallShot(Frames, MaxWidth, bUntilEveryoneLands);
 }
 
 void ABattleObject::DetachFromSocket()

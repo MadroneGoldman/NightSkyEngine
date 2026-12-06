@@ -2,6 +2,9 @@
 
 
 #include "PlayerObject.h"
+#include "NightSkyEngine/Battle/Script/TeamAssistState.h"
+#include "NightSkyEngine/Battle/Script/CarryOverState.h" // Madrone change
+#include "NightSkyEngine/Battle/CPU/NSECPUProfile.h" // Madrone change
 #include "NightSkyEngine/Miscellaneous/NightSkyBattleRules.h"
 
 #include "NightSkyEngine/Battle/NightSkyGameState.h"
@@ -16,6 +19,7 @@
 #include "NightSkyEngine/UI/NightSkyBattleWidget.h"
 
 #include "NightSkyEngine/Data/PrimaryCharaData.h" // Madrone change
+#include "NightSkyEngine/Battle/CPU/NightSkyAIController.h" // Madrone change
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerObject)
 
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Label_Blowback_1, "State.Label.Blowback.1", "Blowback Label 1");
@@ -194,6 +198,23 @@ void APlayerObject::InitPlayer()
 		if (!IsValid(StateClass)) continue;
 		auto State = NewObject<UState>(this, StateClass);
 		AddState(State->Name, State, StateMachine_Primary);
+	}
+	// Madrone change: a fighter with no assist state of its own can still be called in by its benched teammate's player
+	// (shared co-op fights): the generic team assist.
+	{
+		static const FGameplayTag AssistTag = FGameplayTag::RequestGameplayTag(TEXT("State.Universal.Assist"), false);
+		if (AssistTag.IsValid() && !PrimaryStateMachine.StateNames.Contains(AssistTag))
+		{
+			UTeamAssistState* TeamAssist = NewObject<UTeamAssistState>(this);
+			TeamAssist->Name = AssistTag;
+			AddState(AssistTag, TeamAssist, StateMachine_Primary);
+		}
+	}
+	// Madrone change: every fighter can start round 1 finishing an overworld animation (UCarryOverState).
+	if (!PrimaryStateMachine.StateNames.Contains(State_Universal_CarryOver))
+	{
+		UCarryOverState* CarryOver = NewObject<UCarryOverState>(this);
+		AddState(State_Universal_CarryOver, CarryOver, StateMachine_Primary);
 	}
 	for (auto SubStatePair : SubStateData)
 	{
@@ -455,6 +476,14 @@ void APlayerObject::CallPostUpdateDebugBps()
 
 void APlayerObject::Update()
 {
+	// Madrone change: a team assist leaves once its move is over (back to a neutral state) or when it's knocked down.
+	if (bTeamAssisting && PrimaryStateMachine.CurrentState)
+	{
+		const EStateType Type = PrimaryStateMachine.CurrentState->StateType;
+		const bool bMoveOver = Type == EStateType::Standing || Type == EStateType::Crouching || Type == EStateType::ForwardWalk
+			|| Type == EStateType::BackwardWalk || Type == EStateType::Hitstun || CurrentHealth <= 0;
+		if (bMoveOver && Type != EStateType::Assist) EndTeamAssist();
+	}
 	if ((PlayerFlags & PLF_IsOnScreen) == 0)
 	{
 		if ((PlayerFlags & PLF_IsDead) == 0)
@@ -522,7 +551,8 @@ void APlayerObject::Update()
 		}
 	}
 
-	if (GameState->BattleState.TimeUntilRoundStart > 0)
+	// Madrone change: with the free-move countdown the inputs stay live and GetEnableFlags removes the attacks instead.
+	if (GameState->BattleState.TimeUntilRoundStart > 0 && !GameState->IsFreeMoveCountdown())
 		Inputs = INP_Neutral;
 
 	HandleFlipInput();
@@ -1753,6 +1783,26 @@ APlayerObject* APlayerObject::CallAssist(const int AssistIndex, const FGameplayT
 	return GameState->CallAssist(PlayerIndex == 0, AssistIndex, AssistName);
 }
 
+FGameplayTag APlayerObject::GetTeamAssistMove() const
+{
+	if (CharaData && CharaData->TeamAssistMove.IsValid() && PrimaryStateMachine.StateNames.Contains(CharaData->TeamAssistMove))
+		return CharaData->TeamAssistMove;
+	static const TCHAR* Fallbacks[] = {TEXT("Manny.Fireball.B"), TEXT("Manny.5C"), TEXT("Manny.5B")};
+	for (const TCHAR* Name : Fallbacks)
+	{
+		const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(Name, false);
+		if (Tag.IsValid() && PrimaryStateMachine.StateNames.Contains(Tag)) return Tag;
+	}
+	return FGameplayTag();
+}
+
+void APlayerObject::EndTeamAssist()
+{
+	bTeamAssisting = false;
+	SetOnScreen(false);
+	AssistExit();
+}
+
 void APlayerObject::AssistExit() //madrone change
 {
 	if (!GameState) return;
@@ -1781,6 +1831,13 @@ void APlayerObject::SetTeamCooldown(int NewTeamIndex, int Cooldown)
 		return;
 	}
 	return GameState->SetTeamCooldown(PlayerIndex == 0, NewTeamIndex, Cooldown);
+}
+
+// Madrone change: CPU in rollback. The AI controller only counts where one exists (the server), for fighters spawned
+// some other way; the game state sets bCPUBrain on every machine.
+bool APlayerObject::IsCPUDriven() const
+{
+	return bIsCpu && (bCPUBrain || Cast<ANightSkyAIController>(GetController()) != nullptr);
 }
 
 // Madrone change: character systems
@@ -1966,6 +2023,25 @@ bool APlayerObject::IsJustDefend() const
 	return FramesSinceBackPress < GetJustDefendWindow();
 }
 
+// Madrone change: CPU profiles
+const FNSECPUPersonality* APlayerObject::GetCPUPersonality() const
+{
+	const UNSECPUProfile* Profile = CPUProfile ? CPUProfile.Get() : (CharaData ? CharaData->CPUProfile.Get() : nullptr);
+	return Profile && GameState ? Profile->ForRound(GameState->BattleState.RoundCount) : nullptr;
+}
+
+int32 APlayerObject::GetCPUDifficulty() const
+{
+	const FNSECPUPersonality* Personality = GetCPUPersonality();
+	return FMath::Clamp(Personality && Personality->bOverrideDifficulty ? Personality->Difficulty : CPUDifficulty, 0, 100);
+}
+
+int32 APlayerObject::GetCPUPatience() const
+{
+	const FNSECPUPersonality* Personality = GetCPUPersonality();
+	return FMath::Clamp(Personality && Personality->bOverridePatience ? Personality->Patience : CPUPatience, 0, 100);
+}
+
 int32 APlayerObject::GetJustDefendWindow() const
 {
 	const int32 Base = JustDefendWindowOverride > 0 ? JustDefendWindowOverride : GetDefault<UNightSkyBattleRules>()->JustDefendWindowFrames;
@@ -2066,7 +2142,7 @@ bool APlayerObject::TryThirdStrikeParry(ABattleObject* Attacker)
 	if (!bParried && bIsCpu && CPUParryChance > 0 && (bForwardOk || bDownOk))
 	{
 		const uint32 Roll = HashCombine(GetTypeHash(GameState->BattleState.FrameNumber), GetTypeHash(Attacker->ActionTime)) % 100;
-		bParried = static_cast<int32>(Roll) < CPUParryChance * FMath::Clamp(CPUDifficulty, 0, 100) / 100;
+		bParried = static_cast<int32>(Roll) < CPUParryChance * GetCPUDifficulty() / 100;
 	}
 	if (!bParried) return false;
 
@@ -2807,6 +2883,26 @@ bool APlayerObject::CheckObjectPreventingState(int InObjectID) const
 	return false;
 }
 
+// Madrone change: a ricochet wall bounce leaves with the speed the fighter hit the wall with (the bounce below turns x around
+// and applies the rates). Read before HaltMomentum clears it.
+void APlayerObject::ApplyRicochetWallBounceSpeed()
+{
+	if (!ReceivedHit.WallBounce.WallBounceRicochet) return;
+	ReceivedHit.WallBounce.WallBounceXSpeed = FMath::Abs(SpeedX);
+	ReceivedHit.WallBounce.WallBounceYSpeed = SpeedY;
+}
+
+// Madrone change: no character had a State.Universal.WallBounce state, so a wall bounce halted the fighter (speed and
+// gravity zeroed) and left it in its launch state, stuck in the air. Without one, bounce into the face-down launch state
+// (or Launch.B, all the Manny library has) like a ground bounce does: entering it applies the bounce's speed and gravity.
+FGameplayTag APlayerObject::WallBounceStateName()
+{
+	if (PrimaryStateMachine.StateNames.Contains(State_Universal_WallBounce)) return State_Universal_WallBounce;
+	EnableCancelIntoSelf(true); // re-entering the launch state it's already in
+	if (PrimaryStateMachine.StateNames.Contains(State_Universal_Launch_F)) return State_Universal_Launch_F;
+	return State_Universal_Launch_B; // the Manny library only has Launch.B
+}
+
 void APlayerObject::HandleWallBounce()
 {
 	if (ReceivedHit.WallBounce.WallBounceInCornerOnly)
@@ -2825,6 +2921,7 @@ void APlayerObject::HandleWallBounce()
 				ReceivedHit.GroundBounce.GroundBounceCount = 0;
 				PlayerFlags &= ~PLF_TouchingWall;
 				ReceivedHit.WallBounce.WallBounceCount--;
+				ApplyRicochetWallBounceSpeed(); // Madrone change
 				ReceivedHit.GroundPushbackX = 0;
 				ReceivedHit.AirPushbackX = -ReceivedHit.WallBounce.WallBounceXSpeed * ReceivedHit.WallBounce.WallBounceXRate / 100;
 				ReceivedHit.AirPushbackY = ReceivedHit.WallBounce.WallBounceYSpeed * ReceivedHit.WallBounce.
@@ -2843,7 +2940,7 @@ void APlayerObject::HandleWallBounce()
 				ReceivedHit.AirPushbackYOverTime = FHitValueOverTime();
 				ReceivedHit.GravityOverTime = FHitValueOverTime();
 				HaltMomentum();
-				BufferedStateName = State_Universal_WallBounce;
+				BufferedStateName = WallBounceStateName(); // Madrone change
 
 				int32 FinalHitstop = ReceivedHit.Hitstop;
 
@@ -2863,6 +2960,7 @@ void APlayerObject::HandleWallBounce()
 			ReceivedHit.GroundBounce.GroundBounceCount = 0;
 			PlayerFlags &= ~PLF_TouchingWall;
 			ReceivedHit.WallBounce.WallBounceCount--;
+			ApplyRicochetWallBounceSpeed(); // Madrone change
 			ReceivedHit.GroundPushbackX = 0;
 			ReceivedHit.AirPushbackX = -ReceivedHit.WallBounce.WallBounceXSpeed * ReceivedHit.WallBounce.WallBounceXRate / 100;
 			ReceivedHit.AirPushbackY = ReceivedHit.WallBounce.WallBounceYSpeed * ReceivedHit.WallBounce.WallBounceYRate
@@ -2881,7 +2979,7 @@ void APlayerObject::HandleWallBounce()
 			ReceivedHit.AirPushbackYOverTime = FHitValueOverTime();
 			ReceivedHit.GravityOverTime = FHitValueOverTime();
 			HaltMomentum();
-			BufferedStateName = State_Universal_WallBounce;
+			BufferedStateName = WallBounceStateName(); // Madrone change
 
 			int32 FinalHitstop = ReceivedHit.Hitstop;
 
@@ -3304,8 +3402,11 @@ bool APlayerObject::CheckStateEnabled(EStateType StateType, FGameplayTag CustomS
 		break;
 	case EStateType::BaroqueCancel:
 		// Madrone change: universal, a Roman Cancel: from anything but being hit (see CanBaroqueCancel).
-		return CanBaroqueCancel();
+		return CanBaroqueCancel() && !(GameState && GameState->IsFreeMoveCountdown()); // Madrone change: not before "Fight"
 	case EStateType::Custom:
+		// Madrone change: custom state types may be attacks, so none before "Fight" in the free-move countdown.
+		if (GameState && GameState->IsFreeMoveCountdown())
+			return false;
 		if (GetStateMachine(StateMachineName).EnabledCustomStateTypes.Contains(CustomStateType))
 			return true;
 		break;
@@ -3475,6 +3576,8 @@ void APlayerObject::PostStateChange()
 void APlayerObject::RoundInit(bool ResetHealth)
 {
 	StoredInputBuffer = FInputBuffer();
+	CPUState = FNSECPUState(); // Madrone change: the CPU starts each round fresh (its target was a state of last round)
+	bTeamAssisting = false; // Madrone change
 	if (PlayerIndex == 0)
 	{
 		PosX = -GameState->BattleState.RoundStartPos;
@@ -3766,6 +3869,11 @@ void APlayerObject::DisableState(int32 EnableType, FGameplayTag StateMachineName
 
 int32 APlayerObject::GetEnableFlags(FGameplayTag StateMachineName)
 {
+	// Madrone change: free-move countdown. Movement, jumps, dashes and block stay; attacks, bursts, tags, assists and
+	// Baroque Cancel wait for "Fight". Derived from the rolled-back countdown, so nothing new to save.
+	if (GameState && GameState->IsFreeMoveCountdown())
+		return GetStateMachine(StateMachineName).EnableFlags & ~(ENB_NormalAttack | ENB_SpecialAttack | ENB_SuperAttack
+			| ENB_Burst | ENB_Tag | ENB_Assist | ENB_Baroque);
 	return GetStateMachine(StateMachineName).EnableFlags;
 }
 

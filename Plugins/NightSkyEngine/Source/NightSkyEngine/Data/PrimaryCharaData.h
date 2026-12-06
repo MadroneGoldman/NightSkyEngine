@@ -63,6 +63,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Character Systems")
 	TArray<TSubclassOf<UNSECharacterExtension>> CharacterExtensions;
 
+	/** Madrone change: how this character plays as a CPU, per round (difficulty, patience, backdashing, aggression,
+	 * favored moves). The fighter Blueprint's or an NPC's own CPU Profile wins over it. */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="CPU")
+	TObjectPtr<class UNSECPUProfile> CPUProfile;
+
 	/** Madrone change: pairs this character takes part in (an empty Character A means this character). Merged with
 	 * Battle Rules > Character Interactions and the game state's at match start. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Character Systems")
@@ -73,6 +78,25 @@ public:
 	 * tag battle. Overworld battles pick their teams themselves. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Character Systems")
 	TSoftObjectPtr<UPrimaryCharaData> DefaultTagPartner;
+
+	/** Madrone change: the move this character plays when its benched teammate's player calls it in as an assist
+	 * (shared co-op fights; UTeamAssistState). Empty: the first of Manny.Fireball.B, Manny.5C, Manny.5B it has. Only
+	 * used when the character has no State.Universal.Assist of its own. */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Character Systems")
+	FGameplayTag TeamAssistMove;
+
+	/** Madrone change: show the versus screen for Versus Screen Seconds before an overworld (WT) battle against this
+	 * character, as an NPC definition's Show Versus Screen does (an NPC definition or Witch Battle component that sets
+	 * its own wins). VS and training battles show NSE's own screen as always. */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Versus Screen")
+	bool bShowVersusScreenInWorldBattles = false;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Versus Screen", meta=(EditCondition="bShowVersusScreenInWorldBattles", ClampMin="0.5", Units="s"))
+	float VersusScreenSeconds = 3.f;
+
+	/** Madrone change: this character's line on the versus screen (e.g. "He studied the blade"). Empty: its name. */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Versus Screen")
+	FText VersusQuote;
 
 	/** Madrone change: CharacterTag, or Character.<CharaName> when that tag is registered, else empty. */
 	UFUNCTION(BlueprintPure, Category="Character Systems")

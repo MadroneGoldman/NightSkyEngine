@@ -123,6 +123,12 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UBorder> AssistIcon[2];
 	UPROPERTY(Transient) TObjectPtr<class UBorder> AssistShade[2];
 	UPROPERTY(Transient) TObjectPtr<class UTextBlock> AssistText[2];
+	/** Madrone change: who controls tag and assist on each side (ANightSkyGameState::GetHudControlPrompts), next to the
+	 * assist portrait. Rebuilt only when the lines change. */
+	UPROPERTY(Transient) TObjectPtr<class UVerticalBox> PromptBox[2];
+	TArray<struct FNSEHudControlPrompt> ShownPrompts[2];
+	FSlateFontInfo PromptFont;
+	void RefreshControlPrompts(const class ANightSkyGameState* GameState);
 	/** The game state this HUD belongs to, and the assists shown: the panels refresh when an assist changes (the
 	 * assists are set after the first round init). */
 	TWeakObjectPtr<const class ANightSkyGameState> CachedGameState;

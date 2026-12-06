@@ -20,6 +20,14 @@ AFighterLocalRunner::AFighterLocalRunner()
 void AFighterLocalRunner::BeginPlay()
 {
 	Super::BeginPlay();
+	// Madrone change: the game state that spawned this runner owns it (a world can hold more than one, and a runner
+	// given its game state before BeginPlay keeps it)
+	if (GameState) return;
+	if (ANightSkyGameState* OwnerState = Cast<ANightSkyGameState>(GetOwner()))
+	{
+		GameState = OwnerState;
+		return;
+	}
 	TArray<AActor*> FoundFighterGameStates;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), ANightSkyGameState::StaticClass(), FoundFighterGameStates);
 	if (FoundFighterGameStates.Num() > 0)

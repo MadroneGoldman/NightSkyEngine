@@ -43,6 +43,10 @@ struct FBattleData
 	EBattleFormat BattleFormat{};
 	UPROPERTY(BlueprintReadWrite, EditAnywhere)
 	int32 TimeUntilRoundStart = 180;
+	// Madrone change: Melty Blood / Marvel Tokon round start. During the "Ready" countdown fighters walk, jump, dash and
+	// block freely, but attacks are disabled and nothing hits. Off = the old freeze (all input neutral until "Fight").
+	UPROPERTY(BlueprintReadWrite, EditAnywhere)
+	bool bFreeMoveCountdown = true;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere)
 	int32 RoundCount = 2;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere)

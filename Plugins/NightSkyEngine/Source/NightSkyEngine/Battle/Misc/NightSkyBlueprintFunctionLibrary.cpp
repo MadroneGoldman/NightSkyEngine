@@ -16,7 +16,9 @@ void UNightSkyBlueprintFunctionLibrary::SerializeProperty(void* Ptr, FProperty* 
 	{
 		if (Property->IsA(FStructProperty::StaticClass()))
 		{
-			SerializeBinStruct(Property->ContainerPtrToValuePtr<void>(Ptr, 0), ((FStructProperty*)Property)->Struct,
+			// Madrone change: element Idx (was 0: a static array of structs, BattleState.TeamData[2], saved element 0
+			// twice and never rolled back P2's team assist cooldowns: desync in shared tag fights)
+			SerializeBinStruct(Property->ContainerPtrToValuePtr<void>(Ptr, Idx), ((FStructProperty*)Property)->Struct,
 			                   Data);
 		}
 		else if (Property->IsA(FArrayProperty::StaticClass()))
@@ -58,7 +60,7 @@ int64 UNightSkyBlueprintFunctionLibrary::DeserializeProperty(void* Ptr, FPropert
 	{
 		if (Property->IsA(FStructProperty::StaticClass()))
 		{
-			DeserializeBinStruct(Property->ContainerPtrToValuePtr<void>(Ptr, 0),
+			DeserializeBinStruct(Property->ContainerPtrToValuePtr<void>(Ptr, Idx), // Madrone change: was 0 (see SerializeProperty)
 			                     ((FStructProperty*)Property)->Struct, Data, DataIdx);
 		}
 		else if (Property->IsA(FArrayProperty::StaticClass()))
