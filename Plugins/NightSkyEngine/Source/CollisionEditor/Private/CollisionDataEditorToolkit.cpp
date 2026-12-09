@@ -1,6 +1,9 @@
 #include "CollisionDataEditorToolkit.h"
 #include "Logging.h"
 #include "CelAssetTree.h"
+#include "CPURangeEditor.h"
+#include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Battle/Objects/PlayerObject.h"
 #include "Data/CollisionData.h"
 #include "Editor/PropertyEditor/Public/PropertyEditorModule.h"
@@ -52,6 +55,8 @@ void FCollisionDataEditorToolkit::Initialize(UCollisionData* InCollisionData, co
 	InitializePlayerObjectBPPicker();
 	// Setup cel asset tree
 	InitializeCelAssetTree();
+	// Madrone change
+	CPURangeEditor = MakeShared<FCPURangeEditor>();
 
 #if WITH_EDITORONLY_DATA
 	// Subscribe to collision frames changes to refresh tree
@@ -158,6 +163,7 @@ void FCollisionDataEditorToolkit::OnCelSelected(int32 CelIndex)
 	{
 		PlayerObject->SetCelName(CelName);
 	}
+	UpdateCPURangeContext(); // Madrone change
 
 #if WITH_EDITORONLY_DATA
 	CollisionData->EditorSelectedIndex = CelIndex;
@@ -246,6 +252,15 @@ void FCollisionDataEditorToolkit::OnPlayerObjectBPSelected(const UClass* Class)
 	// CollisionData->SelectedPlayerObjectClass = Class;
 	PlayerObject->SetCelName(SelectedCel);
 	UE_LOG(LogCollisionEditor, Log, TEXT("Selected PlayerObject: %s"), *PlayerObject->GetName());
+	UpdateCPURangeContext(); // Madrone change
+}
+
+// Madrone change
+void FCollisionDataEditorToolkit::UpdateCPURangeContext()
+{
+	if (!CPURangeEditor.IsValid()) return;
+	CPURangeEditor->SetPlayer(PlayerObject);
+	CPURangeEditor->SetContext(PlayerObjectClass, CollisionData, SelectedCel);
 }
 
 TSharedRef<SDockTab> FCollisionDataEditorToolkit::SpawnTab_CollisionDataDetails(const FSpawnTabArgs& Args)
@@ -292,6 +307,19 @@ TSharedRef<SDockTab> FCollisionDataEditorToolkit::SpawnTab_PlayerObjectSelector(
 					[
 						SNew(STextBlock).Text(LOCTEXT("WikiLook", "Wiki Look"))
 					]
+				]
+			]
+			// Madrone change: the CPU attack range of the states that use the selected cel.
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBorder)
+				.Padding(4)
+				[
+					SNew(SExpandableArea)
+					.InitiallyCollapsed(false)
+					.HeaderContent()[SNew(STextBlock).Text(LOCTEXT("CPURangeHeader", "CPU Attack Range"))]
+					.BodyContent()[CPURangeEditor->MakeWidget()]
 				]
 			]
 			+ SVerticalBox::Slot()

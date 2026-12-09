@@ -37,7 +37,8 @@ public class CollisionEditor : ModuleRules
 				"AdvancedPreviewScene",
 				"GameplayTags",
 				"GameplayTagsEditor",
-				"ImageCore", "RenderCore" // Madrone change: UCollisionViewerLibrary::SaveShot
+				"ImageCore", "RenderCore", // Madrone change: UCollisionViewerLibrary::SaveShot
+				"AssetRegistry" // Madrone change: FCPURangeEditor finds the other fighters sharing a state
             });
 		
 		DynamicallyLoadedModuleNames.AddRange(

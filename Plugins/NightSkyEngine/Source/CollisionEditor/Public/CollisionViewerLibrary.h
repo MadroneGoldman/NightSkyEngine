@@ -10,6 +10,7 @@
 
 class APlayerObject;
 class UCollisionData;
+class UState;
 
 /**
  * The collision viewer as a person uses it: open a CollisionData asset, pick the fighter in its dropdown, select a cel in
@@ -40,4 +41,43 @@ public:
 	/** For pictures: hides the floor and sky backdrop and aims the light at the fighter from the camera's side. */
 	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer")
 	static bool SetPictureLook(UCollisionData* Data, bool bOn);
+
+	// The CPU attack range panel (FCPURangeEditor), as the Cel Browser's "CPU Attack Range" section works it.
+
+	/** Shows or hides the yellow CPU attack range box. */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static bool ShowCPURange(UCollisionData* Data, bool bShow, bool bListAllStates = false);
+
+	/** The states the range panel offers for the selected cel (labels, in order). */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static TArray<FString> GetCPURangeStates(UCollisionData* Data);
+
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static bool SelectCPURangeState(UCollisionData* Data, int32 Index);
+
+	/** The picked state's range as shown (with edits not written yet): X Begin, X End, Y Begin, Y End. Empty with no state. */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static TArray<int32> GetCPURange(UCollisionData* Data);
+
+	/** Edits the shown range, as the number fields do (not written to the state until ApplyCPURange). */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static bool SetCPURange(UCollisionData* Data, int32 XBegin, int32 XEnd, int32 YBegin, int32 YEnd);
+
+	/** Drags the box as the mouse would, between two points on the battle plane (world X, Z; Y is 0). */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static bool DragCPURange(UCollisionData* Data, FVector From, FVector To, float Tolerance = 4.f);
+
+	/** Update State: writes the edit to the state's defaults. Returns the panel's message. */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static FString ApplyCPURange(UCollisionData* Data);
+
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static FString FitCPURangeToHitboxes(UCollisionData* Data);
+
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static void RevertCPURange(UCollisionData* Data);
+
+	/** The cel and other gameplay tags a state class's graphs and defaults name (how the panel finds a cel's states). */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static TArray<FString> GetStateTags(TSubclassOf<UState> StateClass);
 };

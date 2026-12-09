@@ -13,6 +13,7 @@ class APlayerObject;
 class FCollisionAnimationPreviewScene;
 class SCollisionAnimationViewport;
 class SCelAssetTree;
+class FCPURangeEditor;
 
 
 //These aren't used yet
@@ -84,6 +85,10 @@ public:
 	// aimed at the fighter from the camera's side. Off puts the scene's own light back.
 	void SetPictureLook(bool bOn);
 	bool IsPictureLook() const { return bPictureLook; }
+	// Madrone change: the CPU attack range box (CPURangeEditor.h), drawn with the boxes and dragged in the viewport.
+	TSharedPtr<FCPURangeEditor> GetCPURangeEditor() const { return CPURangeEditor; }
+	APlayerObject* GetPlayerObject() const { return PlayerObject; }
+	UCollisionData* GetCollisionData() const { return CollisionData; }
 
 private:
 	TSharedPtr<IDetailsView> DetailsView;
@@ -102,6 +107,9 @@ private:
 	FRotator SavedLightRotation;
 	float SavedLightIntensity = 0.f;
 	APlayerObject* PlayerObject{};
+	// Madrone change
+	TSharedPtr<FCPURangeEditor> CPURangeEditor;
+	void UpdateCPURangeContext();
 
 	void InitializeCelAssetTree();
 	void OnCelSelected(int32 CelIndex);

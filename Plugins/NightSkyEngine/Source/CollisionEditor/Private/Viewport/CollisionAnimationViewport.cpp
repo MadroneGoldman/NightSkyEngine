@@ -60,6 +60,7 @@ TSharedRef<FEditorViewportClient> SCollisionAnimationViewport::MakeEditorViewpor
     if (!ViewportClient.IsValid())
     {
         ViewportClient = MakeShareable(new FCollisionAnimationViewportClient(SharedThis(this), PreviewScene.ToSharedRef()));
+        ViewportClient->Toolkit = EditorToolkit; // Madrone change: for dragging the CPU attack range box
     }
 
     return ViewportClient.ToSharedRef();

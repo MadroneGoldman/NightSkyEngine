@@ -4,6 +4,7 @@
 #include "CollisionDataEditorToolkit.h"
 #include "DrawDebugHelpers.h"
 #include "Battle/Objects/PlayerObject.h"
+#include "CPURangeEditor.h"
 
 FCollisionAnimationPreviewScene::FCollisionAnimationPreviewScene(ConstructionValues CVS, const TSharedRef<FCollisionDataEditorToolkit>& EditorToolkit)
     : FAdvancedPreviewScene(CVS), EditorPtr(EditorToolkit)
@@ -78,6 +79,11 @@ void FCollisionAnimationPreviewScene::UpdateMeshAndAnimation(float DeltaTime)
 void FCollisionAnimationPreviewScene::DrawCollisionData()
 {
     PreviewPlayerObject->CollisionView();
+    // Madrone change: the CPU attack range box, in yellow, when it's shown.
+    if (const TSharedPtr<FCollisionDataEditorToolkit> Editor = EditorPtr.Pin())
+    {
+        if (const TSharedPtr<FCPURangeEditor> Range = Editor->GetCPURangeEditor()) Range->Draw(GetWorld());
+    }
 }
 
 void FCollisionAnimationPreviewScene::UpdateCollisionView()

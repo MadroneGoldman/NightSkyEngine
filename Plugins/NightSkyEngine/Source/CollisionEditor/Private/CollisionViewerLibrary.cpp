@@ -3,6 +3,8 @@
 #include "CollisionViewerLibrary.h"
 
 #include "CollisionDataEditorToolkit.h"
+#include "CPURangeEditor.h"
+#include "Battle/Script/State.h"
 #include "Data/CollisionData.h"
 #include "Editor.h"
 #include "ImageUtils.h"
@@ -10,6 +12,13 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Viewport/CollisionAnimationViewport.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CollisionViewerLibrary)
+
+namespace
+{
+	FCollisionDataEditorToolkit* FindViewer(UCollisionData* Data);
+
+	TSharedPtr<FCPURangeEditor> FindRange(UCollisionData* Data);
+}
 
 namespace
 {
@@ -84,4 +93,100 @@ bool UCollisionViewerLibrary::SetPictureLook(UCollisionData* Data, const bool bO
 void UCollisionViewerLibrary::CloseViewer(UCollisionData* Data)
 {
 	if (Data && GEditor) GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Data);
+}
+
+
+// Madrone change: the CPU attack range panel.
+
+namespace
+{
+	TSharedPtr<FCPURangeEditor> FindRange(UCollisionData* Data)
+	{
+		const FCollisionDataEditorToolkit* Viewer = FindViewer(Data);
+		return Viewer ? Viewer->GetCPURangeEditor() : nullptr;
+	}
+}
+
+bool UCollisionViewerLibrary::ShowCPURange(UCollisionData* Data, const bool bShow, const bool bListAllStates)
+{
+	const TSharedPtr<FCPURangeEditor> Range = FindRange(Data);
+	if (!Range) return false;
+	Range->SetShown(bShow);
+	Range->SetListAllStates(bListAllStates);
+	return true;
+}
+
+TArray<FString> UCollisionViewerLibrary::GetCPURangeStates(UCollisionData* Data)
+{
+	TArray<FString> Labels;
+	if (const TSharedPtr<FCPURangeEditor> Range = FindRange(Data))
+	{
+		for (const TSharedPtr<FCPURangeCandidate>& Candidate : Range->GetCandidates()) Labels.Add(Candidate->Label);
+	}
+	return Labels;
+}
+
+bool UCollisionViewerLibrary::SelectCPURangeState(UCollisionData* Data, const int32 Index)
+{
+	const TSharedPtr<FCPURangeEditor> Range = FindRange(Data);
+	return Range && Range->SelectCandidate(Index);
+}
+
+TArray<int32> UCollisionViewerLibrary::GetCPURange(UCollisionData* Data)
+{
+	const TSharedPtr<FCPURangeEditor> Range = FindRange(Data);
+	if (!Range || !Range->GetSelectedState()) return {};
+	const FCPURange R = Range->GetRange();
+	return {R.XBegin, R.XEnd, R.YBegin, R.YEnd};
+}
+
+bool UCollisionViewerLibrary::SetCPURange(UCollisionData* Data, const int32 XBegin, const int32 XEnd, const int32 YBegin, const int32 YEnd)
+{
+	const TSharedPtr<FCPURangeEditor> Range = FindRange(Data);
+	if (!Range || !Range->GetSelectedState()) return false;
+	Range->SetPending({XBegin, XEnd, YBegin, YEnd});
+	return true;
+}
+
+bool UCollisionViewerLibrary::DragCPURange(UCollisionData* Data, const FVector From, const FVector To, const float Tolerance)
+{
+	const TSharedPtr<FCPURangeEditor> Range = FindRange(Data);
+	if (!Range) return false;
+	const uint8 Handle = Range->HitTest(From, Tolerance);
+	if (!Handle) return false;
+	Range->BeginDrag(Handle, From);
+	Range->DragTo(To, false);
+	Range->EndDrag();
+	return true;
+}
+
+FString UCollisionViewerLibrary::ApplyCPURange(UCollisionData* Data)
+{
+	const TSharedPtr<FCPURangeEditor> Range = FindRange(Data);
+	if (!Range) return TEXT("The viewer isn't open.");
+	FString Message;
+	Range->Apply(Message);
+	return Message;
+}
+
+FString UCollisionViewerLibrary::FitCPURangeToHitboxes(UCollisionData* Data)
+{
+	const TSharedPtr<FCPURangeEditor> Range = FindRange(Data);
+	if (!Range) return TEXT("The viewer isn't open.");
+	FString Message;
+	Range->FitToHitboxes(Message);
+	return Message;
+}
+
+void UCollisionViewerLibrary::RevertCPURange(UCollisionData* Data)
+{
+	if (const TSharedPtr<FCPURangeEditor> Range = FindRange(Data)) Range->Revert();
+}
+
+TArray<FString> UCollisionViewerLibrary::GetStateTags(const TSubclassOf<UState> StateClass)
+{
+	TArray<FString> Tags;
+	for (const FGameplayTag& Tag : FCPURangeEditor::TagsOfState(StateClass)) Tags.Add(Tag.ToString());
+	Tags.Sort();
+	return Tags;
 }
