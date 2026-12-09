@@ -209,3 +209,21 @@ TArray<FString> UCollisionViewerLibrary::GetStateTags(const TSubclassOf<UState> 
 	Tags.Sort();
 	return Tags;
 }
+
+FString UCollisionViewerLibrary::CopyCPURange(UCollisionData* Data)
+{
+	const TSharedPtr<FCPURangeEditor> Range = FindRange(Data);
+	if (!Range) return TEXT("The viewer isn't open.");
+	FString Message;
+	Range->CopyRange(Message);
+	return Message;
+}
+
+FString UCollisionViewerLibrary::PasteCPURange(UCollisionData* Data)
+{
+	const TSharedPtr<FCPURangeEditor> Range = FindRange(Data);
+	if (!Range) return TEXT("The viewer isn't open.");
+	FString Message;
+	Range->PasteRange(Message);
+	return Message;
+}

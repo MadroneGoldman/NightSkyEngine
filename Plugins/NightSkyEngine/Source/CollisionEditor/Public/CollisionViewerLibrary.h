@@ -85,6 +85,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
 	static void RevertCPURange(UCollisionData* Data);
 
+	/** Copy Range: the picked state's range to the clipboard. Returns the panel's message. */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static FString CopyCPURange(UCollisionData* Data);
+
+	/** Paste Range: the clipboard's range onto the picked state, as an edit. Returns the panel's message. */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
+	static FString PasteCPURange(UCollisionData* Data);
+
 	/** The cel and other gameplay tags a state class's graphs and defaults name (how the panel finds a cel's states). */
 	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer|CPU Range")
 	static TArray<FString> GetStateTags(TSubclassOf<UState> StateClass);

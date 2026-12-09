@@ -38,7 +38,8 @@ public class CollisionEditor : ModuleRules
 				"GameplayTags",
 				"GameplayTagsEditor",
 				"ImageCore", "RenderCore", // Madrone change: UCollisionViewerLibrary::SaveShot
-				"AssetRegistry" // Madrone change: FCPURangeEditor finds the other fighters sharing a state
+				"AssetRegistry", // Madrone change: FCPURangeEditor finds the other fighters sharing a state
+				"ApplicationCore" // Madrone change: FCPURangeEditor copies and pastes ranges on the clipboard
             });
 		
 		DynamicallyLoadedModuleNames.AddRange(

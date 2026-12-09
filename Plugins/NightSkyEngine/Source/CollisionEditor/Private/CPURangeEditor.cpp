@@ -10,6 +10,7 @@
 #include "Data/StateData.h"
 #include "DrawDebugHelpers.h"
 #include "EdGraph/EdGraph.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Engine/Blueprint.h"
@@ -340,6 +341,59 @@ bool FCPURangeEditor::Apply(FString& OutMessage)
 	return true;
 }
 
+FString FCPURangeEditor::RangeToText(const FCPURange& R)
+{
+	return FString::Printf(TEXT("(AttackXBeginRange=%d,AttackXEndRange=%d,AttackYBeginRange=%d,AttackYEndRange=%d)"),
+	                       R.XBegin, R.XEnd, R.YBegin, R.YEnd);
+}
+
+bool FCPURangeEditor::RangeFromText(const FString& Text, FCPURange& Out)
+{
+	FCPURange R;
+	if (!FParse::Value(*Text, TEXT("AttackXBeginRange="), R.XBegin) || !FParse::Value(*Text, TEXT("AttackXEndRange="), R.XEnd)
+		|| !FParse::Value(*Text, TEXT("AttackYBeginRange="), R.YBegin) || !FParse::Value(*Text, TEXT("AttackYEndRange="), R.YEnd))
+	{
+		return false;
+	}
+	Out = R;
+	return true;
+}
+
+bool FCPURangeEditor::CopyRange(FString& OutMessage) const
+{
+	const UClass* StateClass = GetSelectedState();
+	if (!StateClass)
+	{
+		OutMessage = TEXT("No state picked.");
+		return false;
+	}
+	FPlatformApplicationMisc::ClipboardCopy(*RangeToText(GetRange()));
+	OutMessage = FString::Printf(TEXT("Copied %s's range%s. Pick another state and Paste Range."), *ClassLabel(StateClass),
+	                             IsEdited() ? TEXT(" (with its edit)") : TEXT(""));
+	return true;
+}
+
+bool FCPURangeEditor::PasteRange(FString& OutMessage)
+{
+	const UClass* StateClass = GetSelectedState();
+	if (!StateClass)
+	{
+		OutMessage = TEXT("No state picked.");
+		return false;
+	}
+	FString Text;
+	FPlatformApplicationMisc::ClipboardPaste(Text);
+	FCPURange Range;
+	if (!RangeFromText(Text, Range))
+	{
+		OutMessage = TEXT("The clipboard holds no attack range (Copy Range, or Copy on a state's CPU Data).");
+		return false;
+	}
+	SetPending(Range);
+	OutMessage = FString::Printf(TEXT("Pasted onto %s. Update State to keep it."), *ClassLabel(StateClass));
+	return true;
+}
+
 bool FCPURangeEditor::FitToHitboxes(FString& OutMessage)
 {
 	const UClass* StateClass = GetSelectedState();
@@ -626,6 +680,28 @@ TSharedRef<SWidget> FCPURangeEditor::MakeWidget()
 				.Text(LOCTEXT("CPURangeRevert", "Revert"))
 				.IsEnabled_Lambda([this] { return IsEdited(); })
 				.OnClicked_Lambda([this] { Revert(); return FReply::Handled(); })
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 2)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 2, 0)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.Text(LOCTEXT("CPURangeCopy", "Copy Range"))
+				.ToolTipText(LOCTEXT("CPURangeCopyTip", "Copies all four range values (as shown, edits included) to the clipboard."))
+				.IsEnabled_Lambda([this] { return GetSelectedState() != nullptr; })
+				.OnClicked_Lambda([this] { CopyRange(Message); return FReply::Handled(); })
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 2, 0)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.Text(LOCTEXT("CPURangePaste", "Paste Range"))
+				.ToolTipText(LOCTEXT("CPURangePasteTip", "Puts a copied range on the picked state, as an edit: Update State keeps it. A CPU Data copied from a state's details works too (only its range is used)."))
+				.IsEnabled_Lambda([this] { return GetSelectedState() != nullptr; })
+				.OnClicked_Lambda([this] { PasteRange(Message); return FReply::Handled(); })
 			]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)

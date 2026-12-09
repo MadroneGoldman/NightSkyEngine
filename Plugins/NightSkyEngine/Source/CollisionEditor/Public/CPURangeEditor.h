@@ -89,6 +89,13 @@ public:
 	/** The range where the opponent's origin (feet) touches one of the state's hitboxes, from all its cels. */
 	bool FitToHitboxes(FString& OutMessage);
 	void SetListAllStates(bool bOn);
+	/** Copies the shown range (edits included) to the clipboard as (AttackXBeginRange=..,AttackXEndRange=..,..). */
+	bool CopyRange(FString& OutMessage) const;
+	/** Pastes a copied range onto the picked state as an edit (Update State keeps it). Also takes a CPU Data copied from
+	 * a state's details panel: only its four range values are used. */
+	bool PasteRange(FString& OutMessage);
+	static FString RangeToText(const FCPURange& Range);
+	static bool RangeFromText(const FString& Text, FCPURange& OutRange);
 
 	/** The gameplay tags a state's Blueprint graphs (its parents' too) and defaults name: its cels among them. */
 	static TSet<FGameplayTag> TagsOfState(const UClass* StateClass);
