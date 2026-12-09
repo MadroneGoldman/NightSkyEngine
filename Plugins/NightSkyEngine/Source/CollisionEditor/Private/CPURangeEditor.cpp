@@ -412,7 +412,7 @@ void FCPURangeEditor::Draw(UWorld* World) const
 	for (int32 i = 0; i < 4; ++i)
 	{
 		// One frame, as ABattleObject::CollisionView draws the boxes (the preview world only clears that batcher).
-		DrawDebugLine(World, Corners[i], Corners[(i + 1) % 4], Color, false, 0.f, 255, 2.f);
+		DrawDebugLine(World, Corners[i], Corners[(i + 1) % 4], Color, false, 0.f, 255, 2.f * ViewScale);
 		DrawDebugPoint(World, Corners[i], 8.f, Color, false, 0.f, 255);
 	}
 	FString Label = FString::Printf(TEXT("CPU: %s%s"), *GetDefault<UState>(GetSelectedState())->GetDisplayName().ToString(),

@@ -64,6 +64,8 @@ public:
 
 	bool IsActive() const;
 	bool IsShown() const { return bShow; }
+	/** How far the viewport is zoomed out (1 = the default view): the box's lines thicken with it so they stay visible. */
+	void SetViewScale(float Scale) { ViewScale = FMath::Max(Scale, 0.1f); }
 	void SetShown(bool bOn) { bShow = bOn; }
 
 	// Viewport dragging, in the preview's world space: the battle plane is X (right) and Z (up), at Y = 0.
@@ -98,6 +100,7 @@ private:
 	FString DescribeRange(const FCPURange& R) const;
 
 	bool bShow = false;
+	float ViewScale = 1.f;
 	bool bListAllStates = false;
 	const UClass* Fighter = nullptr;
 	TWeakObjectPtr<UCollisionData> Data;

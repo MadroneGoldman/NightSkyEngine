@@ -31,6 +31,8 @@ public:
 
     // Construct the viewport
     virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
+    // Madrone change: for the toolkit's Reset View.
+    TSharedPtr<FCollisionAnimationViewportClient> GetCollisionClient() const { return ViewportClient; }
 
 private:
     TSharedPtr<FCollisionAnimationViewportClient> ViewportClient;

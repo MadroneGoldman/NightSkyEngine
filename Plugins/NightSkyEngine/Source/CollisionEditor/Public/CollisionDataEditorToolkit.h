@@ -85,6 +85,9 @@ public:
 	// aimed at the fighter from the camera's side. Off puts the scene's own light back.
 	void SetPictureLook(bool bOn);
 	bool IsPictureLook() const { return bPictureLook; }
+	// Madrone change: the viewport's zoom and pan (wheel, right/middle drag) back to the default side view.
+	void ResetView();
+	void SetView(float Distance, FVector2D Center);
 	// Madrone change: the CPU attack range box (CPURangeEditor.h), drawn with the boxes and dragged in the viewport.
 	TSharedPtr<FCPURangeEditor> GetCPURangeEditor() const { return CPURangeEditor; }
 	APlayerObject* GetPlayerObject() const { return PlayerObject; }

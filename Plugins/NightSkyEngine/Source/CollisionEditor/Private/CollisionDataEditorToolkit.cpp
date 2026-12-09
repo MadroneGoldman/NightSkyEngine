@@ -13,6 +13,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
 #include "Components/LineBatchComponent.h"
 #include "Components/DirectionalLightComponent.h"
 
@@ -227,6 +228,24 @@ void FCollisionDataEditorToolkit::SetPictureLook(const bool bOn)
 }
 
 // Madrone change
+void FCollisionDataEditorToolkit::ResetView()
+{
+	if (PreviewViewportWidget.IsValid())
+	{
+		if (const TSharedPtr<FCollisionAnimationViewportClient> Client = PreviewViewportWidget->GetCollisionClient()) Client->ResetView();
+	}
+}
+
+// Madrone change
+void FCollisionDataEditorToolkit::SetView(const float Distance, const FVector2D Center)
+{
+	if (PreviewViewportWidget.IsValid())
+	{
+		if (const TSharedPtr<FCollisionAnimationViewportClient> Client = PreviewViewportWidget->GetCollisionClient()) Client->SetView(Distance, Center);
+	}
+}
+
+// Madrone change
 bool FCollisionDataEditorToolkit::ShowCel(const FGameplayTag Cel)
 {
 	if (!CollisionData) return false;
@@ -300,12 +319,27 @@ TSharedRef<SDockTab> FCollisionDataEditorToolkit::SpawnTab_PlayerObjectSelector(
 				SNew(SBorder)
 				.Padding(4)
 				[
-					SNew(SCheckBox)
-					.ToolTipText(LOCTEXT("WikiLookTip", "How the move wiki takes its pictures: no floor or sky, the light aimed at the fighter"))
-					.IsChecked_Lambda([this] { return bPictureLook ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-					.OnCheckStateChanged_Lambda([this](const ECheckBoxState State) { SetPictureLook(State == ECheckBoxState::Checked); })
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.f)
+					.VAlign(VAlign_Center)
 					[
-						SNew(STextBlock).Text(LOCTEXT("WikiLook", "Wiki Look"))
+						SNew(SCheckBox)
+						.ToolTipText(LOCTEXT("WikiLookTip", "How the move wiki takes its pictures: no floor or sky, the light aimed at the fighter"))
+						.IsChecked_Lambda([this] { return bPictureLook ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						.OnCheckStateChanged_Lambda([this](const ECheckBoxState State) { SetPictureLook(State == ECheckBoxState::Checked); })
+						[
+							SNew(STextBlock).Text(LOCTEXT("WikiLook", "Wiki Look"))
+						]
+					]
+					// Madrone change: the viewport zooms and pans; this puts the default view back.
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SButton)
+						.Text(LOCTEXT("ResetView", "Reset View"))
+						.ToolTipText(LOCTEXT("ResetViewTip", "Viewport: mouse wheel zooms toward the cursor, right or middle drag pans. This (or Home / F in the viewport) puts the default view back."))
+						.OnClicked_Lambda([this] { ResetView(); return FReply::Handled(); })
 					]
 				]
 			]

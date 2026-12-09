@@ -42,6 +42,25 @@ bool UCollisionViewerLibrary::OpenViewer(UCollisionData* Data, TSubclassOf<APlay
 	Viewer->BringToolkitToFront();
 	if (const TSharedPtr<FTabManager> Tabs = Viewer->GetTabManager()) Tabs->TryInvokeTab(FTabId("ViewportTab"));
 	Viewer->ShowFighter(Fighter);
+	Viewer->ResetView(); // Madrone change: the viewport may have been zoomed by hand; tools take the default view.
+	return true;
+}
+
+// Madrone change
+bool UCollisionViewerLibrary::SetView(UCollisionData* Data, const float Distance, const float CenterX, const float CenterHeight)
+{
+	FCollisionDataEditorToolkit* Viewer = FindViewer(Data);
+	if (!Viewer) return false;
+	Viewer->SetView(Distance, FVector2D(CenterX, CenterHeight));
+	return true;
+}
+
+// Madrone change
+bool UCollisionViewerLibrary::ResetView(UCollisionData* Data)
+{
+	FCollisionDataEditorToolkit* Viewer = FindViewer(Data);
+	if (!Viewer) return false;
+	Viewer->ResetView();
 	return true;
 }
 

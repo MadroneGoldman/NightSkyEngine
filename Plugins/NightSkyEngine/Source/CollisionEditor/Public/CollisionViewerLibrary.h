@@ -42,6 +42,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer")
 	static bool SetPictureLook(UCollisionData* Data, bool bOn);
 
+	/** The viewport's view: Distance from the battle plane (720 by default), looking at CenterX / CenterHeight (0, 175). */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer")
+	static bool SetView(UCollisionData* Data, float Distance = 720.f, float CenterX = 0.f, float CenterHeight = 175.f);
+
+	/** Back to the default view, as Reset View does (OpenViewer does it too, so pictures always use it). */
+	UFUNCTION(BlueprintCallable, Category = "NightSky|Collision Viewer")
+	static bool ResetView(UCollisionData* Data);
+
 	// The CPU attack range panel (FCPURangeEditor), as the Cel Browser's "CPU Attack Range" section works it.
 
 	/** Shows or hides the yellow CPU attack range box. */
