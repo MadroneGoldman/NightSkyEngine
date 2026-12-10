@@ -9,6 +9,17 @@
 #include "NightSkyEngine/Battle/CPU/NSECPUProfile.h" // Madrone change
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
+#include "NightSkyEngine/Battle/Script/TeamAssistState.h" // Madrone change
+
+// Madrone change: the called-in assist's state name.
+namespace
+{
+	const FGameplayTag& AssistEntryTag()
+	{
+		static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("State.Universal.Assist"), false);
+		return Tag;
+	}
+}
 
 // Madrone change: tuning aid. 1 logs each CPU choice (state, weight, distance) and the best projectile's weight.
 static TAutoConsoleVariable<int32> CVarLogCPUChoices(TEXT("ns.CPU.LogChoices"), 0,
@@ -92,6 +103,9 @@ void FNightSkyCPUBrain::Update()
 	for (auto State : Player->PrimaryStateMachine.States)
 	{
 		if (!State->bCPUUsable) continue; // Madrone change: the state's "CPU usable" flag was never read
+		// Madrone change: the called-in assist's own state (State.Universal.Assist, the generic team assist) has no inputs:
+		// only CallAssist enters it. Picked, the CPU typed nothing and never called its assist (State.Universal.Assist.Call).
+		if (State->StateType == EStateType::Assist && (State->IsA<UTeamAssistState>() || State->Name == AssistEntryTag())) continue;
 		if (!Player->CanEnterState(State, StateMachine_Primary)) continue;
 		AvailableStates.Add(State);
 	}
