@@ -58,10 +58,22 @@ public:
 	UPROPERTY()
 	class AFighterMultiplayerRunner* FighterMultiplayerRunner = nullptr;
 	
+	// The reliable pair is the old path, kept for ns.Net.GgpoReliable 1 (see ANightSkyPlayerController::SendGgpo).
 	UFUNCTION( Server, Reliable )
 	void SendGgpoToServer(const TArray<int8> &GgpoMessage);
 	UFUNCTION( Client, Reliable )
 	void SendGgpoToClient(const TArray<int8> &GgpoMessage);
+
+	/** Madrone change: GGPO packets as unreliable RPCs (the default). GGPO is written for UDP: it numbers its packets,
+	 * resends inputs until they're acknowledged and retries its handshake, so a lost or late packet costs nothing, while
+	 * a reliable RPC stalls every later packet behind one lost one. */
+	UFUNCTION( Server, Unreliable )
+	void SendGgpoToServerUnreliable(const TArray<int8> &GgpoMessage);
+	UFUNCTION( Client, Unreliable )
+	void SendGgpoToClientUnreliable(const TArray<int8> &GgpoMessage);
+
+	/** Madrone change: a received GGPO packet, queued in arrival order for RpcConnectionManager::RecvFrom. */
+	void QueueReceivedGgpo(const TArray<int8>& GgpoMessage);
 	
 	UFUNCTION( Server, Reliable )
 	void SendRematchToServer();

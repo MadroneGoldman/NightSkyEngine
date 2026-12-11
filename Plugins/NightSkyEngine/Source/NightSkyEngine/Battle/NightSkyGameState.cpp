@@ -25,6 +25,7 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "Misc/Globals.h"
 #include "Misc/NightSkyBlueprintFunctionLibrary.h"
+#include "Misc/RollbackBufferPool.h" // Madrone change
 #include "NightSkyEngine/Battle/CPU/NightSkyAIController.h"
 #include "NightSkyEngine/Battle/CPU/NightSkyCPUBrain.h" // Madrone change
 #include "NightSkyEngine/Data/BattleExtensionData.h"
@@ -219,6 +220,7 @@ void ANightSkyGameState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ANightSkyGameState::Init()
 {
+	UNightSkyBlueprintFunctionLibrary::ClearSaveGamePropertyCache(); // Madrone change: rebuilt on the first saved frame
 	if (IsValid(BattleExtensionData))
 	{
 		for (auto Extension : BattleExtensionData->ExtensionArray)
@@ -2985,8 +2987,120 @@ void ANightSkyGameState::RollbackStartAudio(int32 InFrame)
 	}
 }
 
+// Madrone change: rollback saves. ns.Rollback.VerifySave 1 (not in shipping builds) also saves each frame the way it was
+// done before (a temporary array per section, every property walked) and logs an error if a byte differs.
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<int32> CVarVerifyRollbackSave(TEXT("ns.Rollback.VerifySave"), 0,
+	TEXT("1: every saved rollback frame is also saved the old way and compared byte for byte (slow; for testing)."));
+#endif
+
+uint8* FNSERollbackBufferPool::Save(ANightSkyGameState& GameState, int32& OutLen, int32* OutChecksum)
+{
+	TArray<uint8> Data;
+	if (Spare.Num()) Data = Spare.Pop(EAllowShrinking::No);
+	Data.Reset(); // keeps the allocation
+	GameState.SaveGameState(Data, OutChecksum);
+	OutLen = Data.Num();
+	uint8* Block = Data.GetData();
+	InUse.Add(Block, MoveTemp(Data)); // moving an array keeps its allocation where it is
+	return Block;
+}
+
+void FNSERollbackBufferPool::Free(void* Buffer)
+{
+	if (!Buffer) return;
+	TArray<uint8> Data;
+	if (InUse.RemoveAndCopyValue(Buffer, Data)) Spare.Add(MoveTemp(Data));
+}
+
 void ANightSkyGameState::SaveGameState(TArray<uint8>& RollbackBuffer, int32* InChecksum)
 {
+	const int32 Start = RollbackBuffer.Num();
+	// One allocation at most: the state rarely grows by more than a few objects from one frame to the next.
+	RollbackBuffer.Reserve(Start + (LastRollbackStateSize > 0 ? LastRollbackStateSize + LastRollbackStateSize / 8 : 64 * 1024));
+
+	// Fixed-size blocks are copied in place, and every SaveForRollback / SerializeBin appends to the array it is given.
+	// (Grow first, then take the address: growing can move the array.)
+	auto Grow = [&RollbackBuffer](const int32 Size)
+	{
+		const int32 At = RollbackBuffer.AddUninitialized(Size);
+		return RollbackBuffer.GetData() + At;
+	};
+	FMemory::Memcpy(Grow(SizeOfBattleState), &BattleState.BattleStateSync, SizeOfBattleState);
+
+	SaveForRollback(RollbackBuffer);
+
+	for (int i = 0; i < BattleExtensions.Num(); i++)
+	{
+		BattleExtensions[i]->SaveForRollback(RollbackBuffer);
+	}
+	for (UNSECharacterInteractionEvent* Event : InteractionEvents)
+	{
+		Event->SaveForRollback(RollbackBuffer);
+	}
+
+	for (int i = 0; i < MaxBattleObjects; i++)
+	{
+		ABattleObject* Object = Objects[i];
+		if (!Object->IsActive)
+		{
+			RollbackBuffer.Add(false);
+			continue;
+		}
+		RollbackBuffer.Add(true);
+		Object->SaveForRollback(Grow(SizeOfBattleObject));
+		Object->ObjectState->SaveForRollback(RollbackBuffer);
+		// The object's SaveGame properties (see SaveGameStateReference / the note that was here: ObjectsToIgnoreHitsFrom,
+		// Boxes, LinkedActor, AnimStructs... must go back with the object).
+		UNightSkyBlueprintFunctionLibrary::SerializeBin(Object, RollbackBuffer);
+	}
+
+	// With the dedicated assists (they're not in Players).
+	for (APlayerObject* Player : GetRollbackPlayers())
+	{
+		Player->SaveForRollback(Grow(SizeOfBattleObject));
+		Player->SaveForRollbackPlayer(Grow(SizeOfPlayerObject));
+		Player->SaveForRollbackBP(RollbackBuffer);
+		Player->PrimaryStateMachine.CurrentState->SaveForRollback(RollbackBuffer);
+		for (UNSECharacterExtension* Extension : Player->CharacterExtensions)
+		{
+			Extension->SaveForRollback(RollbackBuffer);
+		}
+	}
+
+	BattleHudActor->TopWidget->SaveForRollback(RollbackBuffer);
+	BattleHudActor->BottomWidget->SaveForRollback(RollbackBuffer);
+
+	LastRollbackStateSize = RollbackBuffer.Num() - Start;
+
+#if !UE_BUILD_SHIPPING
+	if (CVarVerifyRollbackSave.GetValueOnGameThread() != 0)
+	{
+		TArray<uint8> Reference;
+		SaveGameStateReference(Reference);
+		const bool bSame = Reference.Num() == LastRollbackStateSize
+			&& FMemory::Memcmp(Reference.GetData(), RollbackBuffer.GetData() + Start, LastRollbackStateSize) == 0;
+		if (!bSame)
+		{
+			int32 At = 0;
+			const int32 Shared = FMath::Min(Reference.Num(), LastRollbackStateSize);
+			while (At < Shared && Reference[At] == RollbackBuffer[Start + At]) At++;
+			UE_LOG(LogNightSkyEngine, Error, TEXT("ns.Rollback.VerifySave: frame %d differs from the reference save at byte %d (%d bytes, reference %d)"),
+				BattleState.FrameNumber, At, LastRollbackStateSize, Reference.Num());
+		}
+	}
+#endif
+
+	*InChecksum = CreateChecksum();
+}
+
+#if !UE_BUILD_SHIPPING
+void ANightSkyGameState::SaveGameStateReference(TArray<uint8>& RollbackBuffer)
+{
+	// The save as it was before the 2026-12-10 optimization, kept to compare against. The property walk is forced too.
+	UNightSkyBlueprintFunctionLibrary::ForcePropertyWalk(true);
+	ON_SCOPE_EXIT { UNightSkyBlueprintFunctionLibrary::ForcePropertyWalk(false); };
+
 	{
 		TArray<uint8> BattleStateBuffer;
 		BattleStateBuffer.AddUninitialized(SizeOfBattleState);
@@ -3097,11 +3211,10 @@ void ANightSkyGameState::SaveGameState(TArray<uint8>& RollbackBuffer, int32* InC
 		BattleHudActor->BottomWidget->SaveForRollback(BottomWidget);
 		RollbackBuffer.Append(BottomWidget);
 	}
-
-	*InChecksum = CreateChecksum();
 }
+#endif
 
-void ANightSkyGameState::LoadGameState(const TArray<uint8>& RollbackBuffer)
+void ANightSkyGameState::LoadGameState(TArrayView<const uint8> RollbackBuffer)
 {
 	const int CurrentFrame = BattleState.FrameNumber;
 	
@@ -3110,7 +3223,7 @@ void ANightSkyGameState::LoadGameState(const TArray<uint8>& RollbackBuffer)
 	FMemory::Memcpy(&BattleState.BattleStateSync, RollbackBuffer.GetData(), SizeOfBattleState);
 	DataIdx += SizeOfBattleState;
 	
-	auto GetRollbackBufferView = [RollbackBuffer](int64 DataIdx)
+	auto GetRollbackBufferView = [&RollbackBuffer](int64 DataIdx) // Madrone change: by reference (it copied the buffer)
 	{
 		return MakeArrayView(RollbackBuffer.GetData() + DataIdx, RollbackBuffer.Num() - DataIdx);
 	};

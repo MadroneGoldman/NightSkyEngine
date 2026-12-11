@@ -94,20 +94,15 @@ bool AFighterMultiplayerRunner::BeginGameCallback(const char*)
 
 bool AFighterMultiplayerRunner::SaveGameStateCallback(unsigned char** buffer, int32* len, int32* checksum, int32)
 {
-	TArray<uint8> RollbackData;
-	GameState->SaveGameState(RollbackData, checksum);
-
-	*len = RollbackData.Num();
-	*buffer = (uint8*)FMemory::Malloc(*len);
-
-	FMemory::Memcpy(*buffer, RollbackData.GetData(), RollbackData.Num());
+	// Madrone change: saved straight into the block GGPO keeps (it was saved into an array, then copied into a second
+	// allocation), and blocks GGPO frees are reused. See FNSERollbackBufferPool.
+	*buffer = RollbackBuffers.Save(*GameState, *len, checksum);
 	return true;
 }
 
 bool AFighterMultiplayerRunner::LoadGameStateCallback(unsigned char* buffer, int32 len)
 {
-	const TArray Buffer(buffer, len);
-	GameState->LoadGameState(Buffer);
+	GameState->LoadGameState(MakeArrayView(buffer, len)); // Madrone change: read in place (was copied into an array)
 	return true;
 }
 
@@ -136,7 +131,7 @@ bool AFighterMultiplayerRunner::LogGameState(const char* filename, unsigned char
 
 void AFighterMultiplayerRunner::FreeBuffer(void* buffer)
 {
-	FMemory::Free(buffer); // Madrone change: SaveGameStateCallback allocates with FMemory::Malloc (was delete[])
+	RollbackBuffers.Free(buffer); // Madrone change: back to the pool SaveGameStateCallback takes blocks from
 }
 
 bool AFighterMultiplayerRunner::AdvanceFrameCallback(int flag)

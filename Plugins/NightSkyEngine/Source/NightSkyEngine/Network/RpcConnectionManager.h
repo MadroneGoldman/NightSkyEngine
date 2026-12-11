@@ -17,6 +17,10 @@ public:
 	virtual int SendTo(const char* buffer, int len, int flags, int connection_id);
 	virtual int RecvFrom(char* buffer, int len, int flags, int* connection_id);
 	
+	/** Madrone change: both queues are bounded (see SendTo / ANetworkPawn::QueueReceivedGgpo). A frame queues a few
+	 * packets; this is seconds of them. */
+	static constexpr int32 MaxQueuedMessages = 256;
+
 	int playerIndex;
 	TDoubleLinkedList<TArray<int8>> sendSchedule;
 	TDoubleLinkedList<TArray<int8>> receiveSchedule;

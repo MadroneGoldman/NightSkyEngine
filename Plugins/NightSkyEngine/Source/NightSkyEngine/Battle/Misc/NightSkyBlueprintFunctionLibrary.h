@@ -25,6 +25,13 @@ public:
 
 	static void SerializeBin(UObject* Obj, TArray<uint8>& Data);
 	static int64 DeserializeBin(UObject* Obj, const TArrayView<const uint8>& Data);
+
+	/** Madrone change. Drops the per-class lists of SaveGame properties SerializeBin / DeserializeBin build on first use
+	 * (see the .cpp). Called at battle start, and in the editor whenever a Blueprint is compiled or code is reloaded. */
+	static void ClearSaveGamePropertyCache();
+	/** Madrone change. While true, SerializeBin / DeserializeBin walk every property as they did before the lists
+	 * (ns.Rollback.VerifySave uses it for its reference save). */
+	static void ForcePropertyWalk(bool bForce);
 	
 	UFUNCTION(BlueprintPure)
 	static int32 Vec2Angle_x1000(int32 x, int32 y);

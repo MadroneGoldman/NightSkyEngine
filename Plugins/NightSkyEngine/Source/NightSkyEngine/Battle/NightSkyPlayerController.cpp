@@ -19,6 +19,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NightSkyPlayerController)
 
+// Madrone change: online VS sends GGPO's packets as unreliable RPCs, all of them, in order (see SendGgpo).
+static TAutoConsoleVariable<int32> CVarGgpoReliable(TEXT("ns.Net.GgpoReliable"), 0,
+	TEXT("Online VS, this machine's sending. 0: every queued GGPO packet as an unreliable RPC, in order. 1: as before (the newest queued packet as a reliable RPC, the others dropped)."));
+
 // Sets default values
 ANightSkyPlayerController::ANightSkyPlayerController()
 {
@@ -118,20 +122,27 @@ void ANightSkyPlayerController::SendGgpo(ANetworkPawn* InNetworkPawn, bool Clien
 
 	if (InNetworkPawn->FighterMultiplayerRunner && InNetworkPawn->FighterMultiplayerRunner->connectionManager)
 	{
-		while(InNetworkPawn->FighterMultiplayerRunner->connectionManager->sendSchedule.Num()>0)
+		auto& SendSchedule = InNetworkPawn->FighterMultiplayerRunner->connectionManager->sendSchedule;
+		if (CVarGgpoReliable.GetValueOnGameThread() != 0)
 		{
-			const auto SendVal = InNetworkPawn->FighterMultiplayerRunner->connectionManager->sendSchedule.GetTail();
-			if(Client)
+			// The path as it was: the newest queued packet as a reliable RPC, the rest thrown away.
+			if (SendSchedule.Num() > 0)
 			{
-				InNetworkPawn->SendGgpoToClient(SendVal->GetValue());
+				const auto SendVal = SendSchedule.GetTail();
+				if (Client) InNetworkPawn->SendGgpoToClient(SendVal->GetValue());
+				else InNetworkPawn->SendGgpoToServer(SendVal->GetValue());
 			}
-			else
-			{
-				InNetworkPawn->SendGgpoToServer(SendVal->GetValue());
-			}
-			InNetworkPawn->FighterMultiplayerRunner->connectionManager->sendSchedule.Empty();
-			//InNetworkPawn->FighterMultiplayerRunner->connectionManager->sendSchedule.RemoveNode(SendVal);
 		}
+		else
+		{
+			// Madrone change: every queued packet, oldest first, unreliable (as WitchNetFight's overworld fights do).
+			for (const TArray<int8>& Message : SendSchedule)
+			{
+				if (Client) InNetworkPawn->SendGgpoToClientUnreliable(Message);
+				else InNetworkPawn->SendGgpoToServerUnreliable(Message);
+			}
+		}
+		SendSchedule.Empty();
 	}
 }
 

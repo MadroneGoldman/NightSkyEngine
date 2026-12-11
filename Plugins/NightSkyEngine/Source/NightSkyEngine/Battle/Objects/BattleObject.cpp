@@ -1932,6 +1932,48 @@ void ABattleObject::UpdateVisuals()
 	Transparency = FMath::Lerp(Transparency, FadeTransparency, TransparencySpeed);
 }
 
+// Madrone change: names for UpdateVisualsNoRollback and the particle spawners, made once.
+namespace NSEVisualNames
+{
+	static const FName Transparency(TEXT("Transparency"));
+	static const FName ScreenSpaceDepthOffset(TEXT("ScreenSpaceDepthOffset"));
+	static const FName AddColor(TEXT("AddColor"));
+	static const FName MulColor(TEXT("MulColor"));
+	static const FName DamageColor(TEXT("DamageColor"));
+	static const FName DamageColor2(TEXT("DamageColor2"));
+	static const FName SpriteRotate(TEXT("SpriteRotate"));
+
+	// What SetScalarParameterValue / SetVectorParameterValue do first: find the instance's own entry for the name and
+	// leave when it already holds the value. Done here on the instance's arrays (a few entries, integer compares), so an
+	// unchanged value costs no call; anything else goes through the engine's setter.
+	static bool IsNamed(const FMaterialParameterInfo& Info, const FName& Name)
+	{
+		return Info.Name == Name && Info.Association == EMaterialParameterAssociation::GlobalParameter && Info.Index == INDEX_NONE;
+	}
+
+	static void PushScalar(UMaterialInstanceDynamic* Material, const FName& Name, const float Value)
+	{
+		for (const FScalarParameterValue& Entry : Material->ScalarParameterValues)
+		{
+			if (!IsNamed(Entry.ParameterInfo, Name)) continue;
+			if (Entry.ParameterValue == Value) return;
+			break;
+		}
+		Material->SetScalarParameterValue(Name, Value);
+	}
+
+	static void PushVector(UMaterialInstanceDynamic* Material, const FName& Name, const FLinearColor& Value)
+	{
+		for (const FVectorParameterValue& Entry : Material->VectorParameterValues)
+		{
+			if (!IsNamed(Entry.ParameterInfo, Name)) continue;
+			if (Entry.ParameterValue == Value) return;
+			break;
+		}
+		Material->SetVectorParameterValue(Name, Value);
+	}
+}
+
 void ABattleObject::UpdateVisualsNoRollback()
 {
 	UpdateVisuals_BP();
@@ -1959,15 +2001,22 @@ void ABattleObject::UpdateVisualsNoRollback()
 		}
 	}
 	SetActorHiddenInGame(false);
+	// Madrone change: the linked particle's two variables are pushed when they change (or the particle does), with
+	// names made once. They were set every frame, each with a name lookup. Nothing else sets these two on it.
 	if (LinkedParticle)
 	{
-		if (Direction == DIR_Left)
+		const float SpriteRotate = Direction == DIR_Left ? AnglePitch_x1000 / 1000 : -AnglePitch_x1000 / 1000;
+		if (PushedParticle != LinkedParticle)
 		{
-			LinkedParticle->SetVariableFloat(FName("SpriteRotate"), AnglePitch_x1000 / 1000);
+			PushedParticle = LinkedParticle;
+			bPushedParticleRotate = false;
+			bPushedParticleDepth = false;
 		}
-		else
+		if (!bPushedParticleRotate || PushedParticleRotate != SpriteRotate)
 		{
-			LinkedParticle->SetVariableFloat(FName("SpriteRotate"), -AnglePitch_x1000 / 1000);
+			LinkedParticle->SetVariableFloat(NSEVisualNames::SpriteRotate, SpriteRotate);
+			PushedParticleRotate = SpriteRotate;
+			bPushedParticleRotate = true;
 		}
 	}
 	if (LinkedActor)
@@ -2065,70 +2114,64 @@ void ABattleObject::UpdateVisualsNoRollback()
 		LinkedActor->SetActorRotation(GetActorRotation());
 		LinkedActor->SetActorLocation(GetActorLocation());
 	}
-	if (LinkedParticle)
+	if (LinkedParticle && (!bPushedParticleDepth || PushedParticleDepth != ScreenSpaceDepthOffset)) // Madrone change: see above
 	{
-		LinkedParticle->SetVariableFloat(FName("ScreenSpaceDepthOffset"), ScreenSpaceDepthOffset);
-	}
-	
-	TInlineComponentArray<UPrimitiveComponent*> Components(this);
-	GetComponents(Components);
-	for (const auto Component : Components)
-	{
-		for (int64 i = 0; i < Component->GetNumMaterials(); i++)
-		{
-			if (const auto MIDynamic = Cast<UMaterialInstanceDynamic>(Component->GetMaterial(i)); IsValid(MIDynamic))
-			{
-				MIDynamic->SetScalarParameterValue(FName(TEXT("Transparency")), Transparency);
-				MIDynamic->SetScalarParameterValue(FName(TEXT("ScreenSpaceDepthOffset")), ScreenSpaceDepthOffset);
-				MIDynamic->SetVectorParameterValue(FName(TEXT("AddColor")), AddColor);
-				MIDynamic->SetVectorParameterValue(FName(TEXT("MulColor")), MulColor);
-				MIDynamic->SetVectorParameterValue(FName(TEXT("DamageColor")), DamageColor);
-				MIDynamic->SetVectorParameterValue(FName(TEXT("DamageColor2")), DamageColor2);
-			}
-		}
-		if (const auto Mesh = Cast<USkeletalMeshComponent>(Component); IsValid(Mesh))
-		{
-			if (const auto MIDynamic = Cast<UMaterialInstanceDynamic>(Mesh->OverlayMaterial); IsValid(MIDynamic))
-			{
-				MIDynamic->SetScalarParameterValue(FName(TEXT("Transparency")), Transparency);
-				MIDynamic->SetScalarParameterValue(FName(TEXT("ScreenSpaceDepthOffset")), ScreenSpaceDepthOffset);
-				MIDynamic->SetVectorParameterValue(FName(TEXT("DamageColor")), DamageColor);
-				MIDynamic->SetVectorParameterValue(FName(TEXT("DamageColor2")), DamageColor2);
-
-				//TODO:: have this on normal materials not overlay
-				MIDynamic->SetVectorParameterValue(FName(TEXT("AddColor")), AddColor);
-				MIDynamic->SetVectorParameterValue(FName(TEXT("MulColor")), MulColor);
-				//
-			}
-		}
+		LinkedParticle->SetVariableFloat(NSEVisualNames::ScreenSpaceDepthOffset, ScreenSpaceDepthOffset);
+		PushedParticleDepth = ScreenSpaceDepthOffset;
+		bPushedParticleDepth = true;
 	}
 
-	if (!IsPlayer)
+	// Madrone change: the six material parameters. This made six FNames (a name-table lookup each) and called six
+	// setters per material slot and overlay of every component, every frame, and for objects walked the skeletal meshes
+	// a second time with two heap arrays. Now the names are made once, and a value is pushed only when the material
+	// doesn't hold it already. The material in the slot is read each frame, as before, and the comparison is against
+	// the value stored in that material instance itself (PushScalar / PushVector), not against a remembered copy: a
+	// material that was replaced, or a parameter something else wrote, gets this frame's values exactly as it did.
 	{
-		TArray<USkeletalMeshComponent*> SkeletalMeshComponents;
-		this->GetComponents(USkeletalMeshComponent::StaticClass(), SkeletalMeshComponents);
-
-		for (USkeletalMeshComponent* Mesh : SkeletalMeshComponents)
+		TInlineComponentArray<UPrimitiveComponent*> Components;
+		GetComponents(Components);
+		for (UPrimitiveComponent* Component : Components)
 		{
-			TArray<UMaterialInterface*> Mats = Mesh->GetMaterials();
-			for (int64 i = 0; i < Mesh->GetNumMaterials(); i++)
+			USkeletalMeshComponent* Mesh = Cast<USkeletalMeshComponent>(Component);
+			const int32 NumMaterials = Component->GetNumMaterials();
+			for (int32 i = 0; i < NumMaterials; i++)
 			{
-				UMaterialInterface* Mat = Mesh->GetMaterial(i);
-				if (!Mat)
+				UMaterialInterface* Material = Component->GetMaterial(i);
+				if (!Material) continue;
+				if (UMaterialInstanceDynamic* MIDynamic = Cast<UMaterialInstanceDynamic>(Material))
 				{
-					continue;
+					if (!IsValid(MIDynamic)) continue;
+					NSEVisualNames::PushScalar(MIDynamic, NSEVisualNames::Transparency, Transparency);
+					NSEVisualNames::PushScalar(MIDynamic, NSEVisualNames::ScreenSpaceDepthOffset, ScreenSpaceDepthOffset);
+					NSEVisualNames::PushVector(MIDynamic, NSEVisualNames::AddColor, AddColor);
+					NSEVisualNames::PushVector(MIDynamic, NSEVisualNames::MulColor, MulColor);
+					NSEVisualNames::PushVector(MIDynamic, NSEVisualNames::DamageColor, DamageColor);
+					NSEVisualNames::PushVector(MIDynamic, NSEVisualNames::DamageColor2, DamageColor2);
 				}
-
-				UMaterialInstanceDynamic* MIDynamic = Cast<UMaterialInstanceDynamic>(Mat);
-				if (!MIDynamic)
+				else if (!IsPlayer && Mesh)
 				{
-					MIDynamic = UMaterialInstanceDynamic::Create(Mats[i], this);
-					Mesh->SetMaterial(i, MIDynamic);
+					// An object's skeletal mesh gets a dynamic instance for each plain material. As before, a new
+					// one gets these four now and all six from the next frame.
+					UMaterialInstanceDynamic* NewDynamic = UMaterialInstanceDynamic::Create(Material, this);
+					Mesh->SetMaterial(i, NewDynamic);
+					NewDynamic->SetScalarParameterValue(NSEVisualNames::Transparency, Transparency);
+					NewDynamic->SetScalarParameterValue(NSEVisualNames::ScreenSpaceDepthOffset, ScreenSpaceDepthOffset);
+					NewDynamic->SetVectorParameterValue(NSEVisualNames::DamageColor, DamageColor);
+					NewDynamic->SetVectorParameterValue(NSEVisualNames::DamageColor2, DamageColor2);
 				}
-				MIDynamic->SetScalarParameterValue(TEXT("Transparency"), Transparency);
-				MIDynamic->SetScalarParameterValue(FName(TEXT("ScreenSpaceDepthOffset")), ScreenSpaceDepthOffset);
-				MIDynamic->SetVectorParameterValue(FName(TEXT("DamageColor")), DamageColor);
-				MIDynamic->SetVectorParameterValue(FName(TEXT("DamageColor2")), DamageColor2);
+			}
+			if (IsValid(Mesh))
+			{
+				if (UMaterialInstanceDynamic* MIDynamic = Cast<UMaterialInstanceDynamic>(Mesh->OverlayMaterial); IsValid(MIDynamic))
+				{
+					NSEVisualNames::PushScalar(MIDynamic, NSEVisualNames::Transparency, Transparency);
+					NSEVisualNames::PushScalar(MIDynamic, NSEVisualNames::ScreenSpaceDepthOffset, ScreenSpaceDepthOffset);
+					NSEVisualNames::PushVector(MIDynamic, NSEVisualNames::DamageColor, DamageColor);
+					NSEVisualNames::PushVector(MIDynamic, NSEVisualNames::DamageColor2, DamageColor2);
+					//TODO:: have this on normal materials not overlay
+					NSEVisualNames::PushVector(MIDynamic, NSEVisualNames::AddColor, AddColor);
+					NSEVisualNames::PushVector(MIDynamic, NSEVisualNames::MulColor, MulColor);
+				}
 			}
 		}
 	}
@@ -3536,13 +3579,13 @@ void ABattleObject::CreateCommonParticle(FGameplayTag Name, EPosType PosType, FV
 				GameState->ParticleManager->BattleParticles.Add(FBattleParticle(NiagaraComponent, nullptr));
 				NiagaraComponent->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
 				NiagaraComponent->SetDesiredAge(0);
-				NiagaraComponent->SetVariableFloat(FName("SpriteRotate"), -Rotation.Pitch);
+				NiagaraComponent->SetVariableFloat(NSEVisualNames::SpriteRotate, -Rotation.Pitch);
 				if (Direction == DIR_Left)
 				{
 					NiagaraComponent->SetVariableVec2(FName("UVScale"), FVector2D(-1, 1));
 					NiagaraComponent->SetVariableVec2(FName("PivotOffset"), FVector2D(0, 0.5));
 				}
-				NiagaraComponent->SetVariableFloat(FName("ScreenSpaceDepthOffset"), ScreenSpaceDepthOffset);
+				NiagaraComponent->SetVariableFloat(NSEVisualNames::ScreenSpaceDepthOffset, ScreenSpaceDepthOffset);
 				NiagaraComponent->SetCustomDepthStencilValue(2);
 				NiagaraComponent->SetBoundsScale(40000);
 				break;
@@ -3601,7 +3644,7 @@ void ABattleObject::CreateGuardParticle(FGameplayTag Name, APlayerObject* Blocke
 	NiagaraComponent->SetDesiredAge(0);
 	NiagaraComponent->SetVariableFloat(FName("Facing"), Facing);
 	NiagaraComponent->SetVariableVec3(FName("ImpactDir"), SceneRotation.RotateVector(ImpactLocal));
-	NiagaraComponent->SetVariableFloat(FName("ScreenSpaceDepthOffset"), ScreenSpaceDepthOffset);
+	NiagaraComponent->SetVariableFloat(NSEVisualNames::ScreenSpaceDepthOffset, ScreenSpaceDepthOffset);
 	NiagaraComponent->SetCustomDepthStencilValue(2);
 	NiagaraComponent->SetBoundsScale(40000);
 }
@@ -3633,13 +3676,13 @@ void ABattleObject::CreateCharaParticle(FGameplayTag Name, EPosType PosType, FVe
 				GameState->ParticleManager->BattleParticles.Add(FBattleParticle(NiagaraComponent, nullptr));
 				NiagaraComponent->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
 				NiagaraComponent->SetDesiredAge(0);
-				NiagaraComponent->SetVariableFloat(FName("SpriteRotate"), -Rotation.Pitch);
+				NiagaraComponent->SetVariableFloat(NSEVisualNames::SpriteRotate, -Rotation.Pitch);
 				if (Direction == DIR_Left)
 				{
 					NiagaraComponent->SetVariableVec2(FName("UVScale"), FVector2D(-1, 1));
 					NiagaraComponent->SetVariableVec2(FName("PivotOffset"), FVector2D(0, 0.5));
 				}
-				NiagaraComponent->SetVariableFloat(FName("ScreenSpaceDepthOffset"), ScreenSpaceDepthOffset);
+				NiagaraComponent->SetVariableFloat(NSEVisualNames::ScreenSpaceDepthOffset, ScreenSpaceDepthOffset);
 				NiagaraComponent->SetCustomDepthStencilValue(2);
 				NiagaraComponent->SetBoundsScale(40000);
 				break;

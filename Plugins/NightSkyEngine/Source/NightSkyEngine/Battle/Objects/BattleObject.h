@@ -1048,6 +1048,13 @@ public:
 	TObjectPtr<ALinkActor> LinkedActor;
 	UPROPERTY()
 	TObjectPtr<UNiagaraComponent> LinkedParticle = nullptr;
+	// Madrone change: what UpdateVisualsNoRollback last pushed to the linked particle, to push only changes. Cosmetic,
+	// outside the rollback block, never saved.
+	TWeakObjectPtr<UNiagaraComponent> PushedParticle;
+	float PushedParticleRotate = 0.f;
+	float PushedParticleDepth = 0.f;
+	bool bPushedParticleRotate = false;
+	bool bPushedParticleDepth = false;
 
 	uint32 ObjNumber = 0;
 

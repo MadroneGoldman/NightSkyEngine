@@ -77,16 +77,34 @@ void ANetworkPawn::ServerGetFinishedLoading_Implementation(bool Finished)
 		GameInstance->TravelToBattleMap();
 }
 
+void ANetworkPawn::QueueReceivedGgpo(const TArray<int8>& GgpoMessage)
+{
+	// Madrone change: null-checks the connection manager too, and the queue is bounded (nothing reads it while the
+	// runner isn't updating; GGPO resends what matters, so the oldest packets go first).
+	if (!FighterMultiplayerRunner || !FighterMultiplayerRunner->connectionManager) return;
+	auto& Queue = FighterMultiplayerRunner->connectionManager->receiveSchedule;
+	Queue.AddTail(GgpoMessage);
+	while (Queue.Num() > RpcConnectionManager::MaxQueuedMessages) Queue.RemoveNode(Queue.GetHead());
+}
+
 void ANetworkPawn::SendGgpoToClient_Implementation(const TArray<int8> &GgpoMessage)
 {
-	 if(FighterMultiplayerRunner)
-	 	FighterMultiplayerRunner->connectionManager->receiveSchedule.AddTail(GgpoMessage);
+	QueueReceivedGgpo(GgpoMessage);
 }
 
 void ANetworkPawn::SendGgpoToServer_Implementation(const TArray<int8> &GgpoMessage)
 {
-	 if(FighterMultiplayerRunner)
-	 	FighterMultiplayerRunner->connectionManager->receiveSchedule.AddTail(GgpoMessage);
+	QueueReceivedGgpo(GgpoMessage);
+}
+
+void ANetworkPawn::SendGgpoToClientUnreliable_Implementation(const TArray<int8> &GgpoMessage)
+{
+	QueueReceivedGgpo(GgpoMessage);
+}
+
+void ANetworkPawn::SendGgpoToServerUnreliable_Implementation(const TArray<int8> &GgpoMessage)
+{
+	QueueReceivedGgpo(GgpoMessage);
 }
 
 void ANetworkPawn::ClientGetBattleData_Implementation(FBattleData InBattleData, FNetworkMirror Mirror)

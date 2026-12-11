@@ -732,8 +732,18 @@ public:
 	void SetTeamCooldown(const bool IsP1, const int TeamIndex, const int Cooldown);
 	bool CanTag(const APlayerObject* InPlayer, int TeamIndex) const;
 	
+	/** Appends the rollback state to RollbackBuffer. Madrone change: every section is written straight into
+	 * RollbackBuffer (it was a temporary array per section), which is reserved from the last saved size. Same bytes. */
 	void SaveGameState(TArray<uint8>& RollbackBuffer, int32* InChecksum); //saves game state
-	void LoadGameState(const TArray<uint8>& RollbackBuffer); //loads game state
+	/** Madrone change: takes a view (a TArray converts by itself), so GGPO's block is read in place, not copied. */
+	void LoadGameState(TArrayView<const uint8> RollbackBuffer); //loads game state
+	/** Madrone change: the size of the last state SaveGameState wrote, to reserve the next one. Not battle state. */
+	int32 LastRollbackStateSize = 0;
+#if !UE_BUILD_SHIPPING
+	/** Madrone change: SaveGameState as it was written before (a temporary array per section, every property walked),
+	 * for ns.Rollback.VerifySave to compare against. */
+	void SaveGameStateReference(TArray<uint8>& RollbackBuffer);
+#endif
 	
 	void SaveForRollback(TArray<uint8>& Data);
 	int64 LoadForRollback(const TArrayView<const uint8>& InBytes);

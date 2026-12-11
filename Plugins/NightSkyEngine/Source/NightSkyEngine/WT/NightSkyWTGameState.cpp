@@ -6,6 +6,7 @@
 #include "Algo/BinarySearch.h"
 #include "DrawDebugHelpers.h"
 #include "NightSkyEngine/Battle/Misc/Globals.h"
+#include "NightSkyEngine/Battle/Misc/NightSkyBlueprintFunctionLibrary.h" // Madrone change
 
 #include "Camera/CameraActor.h"
 #include "NightSkyEngine/Battle/Actors/ParticleManager.h"
@@ -70,6 +71,7 @@ void ANightSkyWTGameState::BeginPlay()
 
 void ANightSkyWTGameState::Init(APlayerObject* P1, APlayerObject* P2,APlayerObject* P1_TagTeammate, APlayerObject* P1_AssistTeammate, TArray<APlayerObject*> P2Allies, APlayerObject* P2_AssistTeammate)
 {
+	UNightSkyBlueprintFunctionLibrary::ClearSaveGamePropertyCache(); // Madrone change: rebuilt on the first saved frame
 	P1Assist = nullptr; // Madrone change: the game state is reused for every overworld battle
 	P2Assist = nullptr;
 	bIsBattling = true;

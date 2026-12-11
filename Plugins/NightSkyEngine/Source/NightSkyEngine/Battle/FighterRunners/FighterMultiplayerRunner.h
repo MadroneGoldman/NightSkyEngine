@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "FighterLocalRunner.h"
+#include "NightSkyEngine/Battle/Misc/RollbackBufferPool.h" // Madrone change
 #include "include/ggponet.h"
 #include "FighterMultiplayerRunner.generated.h"
 
@@ -40,6 +41,9 @@ public:
 protected:
 	TArray<int> PlayerInputIndex;
 	void GgpoUpdate();
+
+	/** Madrone change: the saved states GGPO holds (written in place, blocks reused). */
+	FNSERollbackBufferPool RollbackBuffers;
 
 	int MultipliedFramesAhead = 0;
 	int MultipliedFramesBehind = 0;
