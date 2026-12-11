@@ -42,6 +42,24 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NightSkyGameState)
 
+// Madrone change: for sizing MaxBattleObjects. The peak is always logged at Verbose; 1 logs it at Log.
+static TAutoConsoleVariable<int32> CVarLogPeakObjects(TEXT("ns.Battle.LogPeakObjects"), 0,
+	TEXT("1: log each battle's peak number of active pooled battle objects (out of MaxBattleObjects) when it ends."));
+
+void ANightSkyGameState::LogPeakActiveObjects()
+{
+	if (PeakActiveObjects < 0) return;
+	if (CVarLogPeakObjects.GetValueOnGameThread() != 0)
+	{
+		UE_LOG(LogNightSkyEngine, Log, TEXT("Battle objects: peak %d active of %d pooled (%s)"), PeakActiveObjects, MaxBattleObjects, *GetName());
+	}
+	else
+	{
+		UE_LOG(LogNightSkyEngine, Verbose, TEXT("Battle objects: peak %d active of %d pooled (%s)"), PeakActiveObjects, MaxBattleObjects, *GetName());
+	}
+	PeakActiveObjects = -1;
+}
+
 // Sets default values
 ANightSkyGameState::ANightSkyGameState()
 {
@@ -172,6 +190,7 @@ void ANightSkyGameState::RemoveBattleExposureLock()
 void ANightSkyGameState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
+	LogPeakActiveObjects(); // Madrone change
 	RemoveBattleExposureLock(); // Madrone change
 	// Madrone change: the tall shot's near clip off the player's camera
 	if (TallShotModifier)
@@ -269,7 +288,8 @@ void ANightSkyGameState::Init()
 		APlayerObject* SpawnedPlayer;
 		if (const auto Player = GameInstance->BattleData.PlayerListP1[i]; Player != nullptr)
 		{
-			Players.Add(GetWorld()->SpawnActor<APlayerObject>(Player->PlayerClass,
+			// Madrone change: the fighter class is a soft reference now; loaded here (instant when it was preloaded)
+			Players.Add(GetWorld()->SpawnActor<APlayerObject>(Player->LoadPlayerClass(),
 			                                                  BattleSceneTransform));
 			SpawnedPlayer = Players.Last();
 			// Madrone change: the HUD shows CharacterName; only assists were given theirs
@@ -297,7 +317,8 @@ void ANightSkyGameState::Init()
 		APlayerObject* SpawnedPlayer;
 		if (const auto Player = GameInstance->BattleData.PlayerListP2[i]; Player != nullptr)
 		{
-			Players.Add(GetWorld()->SpawnActor<APlayerObject>(Player->PlayerClass,
+			// Madrone change: the fighter class is a soft reference now; loaded here (instant when it was preloaded)
+			Players.Add(GetWorld()->SpawnActor<APlayerObject>(Player->LoadPlayerClass(),
 			                                                  BattleSceneTransform));
 			SpawnedPlayer = Players.Last();
 			// Madrone change: the HUD shows CharacterName; only assists were given theirs
@@ -311,7 +332,7 @@ void ANightSkyGameState::Init()
 			{
 				if (IsValid(GameInstance->BattleData.PlayerListP1[j].Get()))
 				{
-					if (SpawnedPlayer->IsA(GameInstance->BattleData.PlayerListP1[j]->PlayerClass))
+					if (const UClass* OtherClass = GameInstance->BattleData.PlayerListP1[j]->GetPlayerClass(); OtherClass && SpawnedPlayer->IsA(OtherClass))
 					{
 						if (SpawnedPlayer->ColorIndex == Players[j]->ColorIndex)
 						{
@@ -348,9 +369,9 @@ void ANightSkyGameState::Init()
 		auto P1AssistData = GameInstance->BattleData.P1Assist.LoadSynchronous();
 		auto P2AssistData = GameInstance->BattleData.P2Assist.LoadSynchronous();
 		
-		if (P1AssistData != nullptr &&  P1AssistData->PlayerClass != nullptr)
+		if (P1AssistData != nullptr && P1AssistData->LoadPlayerClass() != nullptr)
 		{
-			APlayerObject* NewP1Assist = GetWorld()->SpawnActor<APlayerObject>(P1AssistData->PlayerClass); 
+			APlayerObject* NewP1Assist = GetWorld()->SpawnActor<APlayerObject>(P1AssistData->LoadPlayerClass()); 
 			NewP1Assist->CharacterName = P1AssistData->CharaFriendlyName; 
 			NewP1Assist->HudStyleRequest = P1AssistData->BattleHudStyle; // Madrone change
 			NewP1Assist->CharaData = P1AssistData; // Madrone change
@@ -364,9 +385,9 @@ void ANightSkyGameState::Init()
 			NewP1Assist->AddTickPrerequisiteActor(this);
 			NewP1Assist->IsActive = false;
 		}
-		if (P2AssistData != nullptr &&  P2AssistData->PlayerClass != nullptr)
+		if (P2AssistData != nullptr && P2AssistData->LoadPlayerClass() != nullptr)
 		{
-			APlayerObject* NewP2Assist = GetWorld()->SpawnActor<APlayerObject>(P2AssistData->PlayerClass); 
+			APlayerObject* NewP2Assist = GetWorld()->SpawnActor<APlayerObject>(P2AssistData->LoadPlayerClass()); 
 			NewP2Assist->CharacterName = P2AssistData->CharaFriendlyName; 
 			NewP2Assist->HudStyleRequest = P2AssistData->BattleHudStyle; // Madrone change
 			NewP2Assist->CharaData = P2AssistData; // Madrone change
@@ -390,6 +411,7 @@ void ANightSkyGameState::Init()
 		Objects.Add(GetWorld()->SpawnActor<ABattleObject>(BattleObjectClass, BattleSceneTransform));
 		Objects[i]->GameState = this;
 		Objects[i]->AddTickPrerequisiteActor(this);
+		Objects[i]->DisableUnusedTick(); // Madrone change: 400 actor ticks a frame that did nothing
 		SortedObjects.Add(Objects.Last());
 	}
 	ObjectSpawnOrder = SortedObjects; // Madrone change
@@ -838,7 +860,10 @@ void ANightSkyGameState::UpdateGameState(int32 Input1, int32 Input2, bool bShoul
 	bIsResimulating = bShouldResimulate;
 	LocalFrame++;
 
-	ParticleManager->UpdateParticles();
+	// Madrone change: particles are cosmetic. A frame re-run after a rollback doesn't age or pause them (they were
+	// already aged for it the first time); EndFrame stamps what the frame spawned so a rollback load can undo it.
+	const int32 ParticleFrame = BattleState.FrameNumber;
+	if (!bShouldResimulate) ParticleManager->UpdateParticles(ParticleFrame);
 	UpdateScreen();
 
 	AssignEnemy();
@@ -1063,7 +1088,9 @@ void ANightSkyGameState::UpdateGameState(int32 Input1, int32 Input2, bool bShoul
 
 	OnBattleFrameEnd(bShouldResimulate); // Madrone change: training frame bar, input history (subclass)
 
-	ParticleManager->PauseParticles();
+	ParticleManager->EndFrame(ParticleFrame, bShouldResimulate); // Madrone change: was PauseParticles on every frame
+	// Madrone change: the most pooled objects in use at once this battle (cosmetic bookkeeping, not battle state)
+	PeakActiveObjects = FMath::Max(PeakActiveObjects, BattleState.ActiveObjectCount - Players.Num());
 	UpdateVisuals(bShouldResimulate);
 	if (!bShouldResimulate && BaroqueVisuals) BaroqueVisuals->Update(this); // Madrone change
 	UpdateCamera();
@@ -3130,7 +3157,7 @@ void ANightSkyGameState::LoadGameState(const TArray<uint8>& RollbackBuffer)
 	}
 	
 	SortObjects();
-	ParticleManager->RollbackParticles(CurrentFrame - BattleState.FrameNumber);
+	ParticleManager->RollbackParticles(BattleState.FrameNumber); // Madrone change: only undoes spawns (see ParticleManager.h)
 
 	DataIdx += BattleHudActor->TopWidget->LoadForRollback(GetRollbackBufferView(DataIdx));
 	DataIdx += BattleHudActor->BottomWidget->LoadForRollback(GetRollbackBufferView(DataIdx));

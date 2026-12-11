@@ -50,7 +50,7 @@ void ANightSkyCharaSelectGameState::AddPlayerObject(UPrimaryCharaData* Player, b
 	{
 		if (P1Charas.Num() >= GameInstance->BattleData.PlayerListP1.Num())
 			return;
-		P1Charas.Add(GetWorld()->SpawnActor<APlayerObject>(Player->PlayerClass));
+		P1Charas.Add(GetWorld()->SpawnActor<APlayerObject>(Player->LoadPlayerClass())); // Madrone change: soft class
 		P1Charas.Last()->InitPlayer();
 		P1Charas.Last()->CharaSelectGameState = this;
 		P1Charas.Last()->SetDefaultComponentVisibility();
@@ -62,7 +62,7 @@ void ANightSkyCharaSelectGameState::AddPlayerObject(UPrimaryCharaData* Player, b
 	{
 		if (P2Charas.Num() >= GameInstance->BattleData.PlayerListP2.Num())
 			return;
-		P2Charas.Add(GetWorld()->SpawnActor<APlayerObject>(Player->PlayerClass));
+		P2Charas.Add(GetWorld()->SpawnActor<APlayerObject>(Player->LoadPlayerClass())); // Madrone change: soft class
 		P2Charas.Last()->InitPlayer();
 		P2Charas.Last()->CharaSelectGameState = this;
 		P2Charas.Last()->SetDefaultComponentVisibility();
@@ -101,8 +101,8 @@ void ANightSkyCharaSelectGameState::SetAssist(UPrimaryCharaData* Assist, bool Is
 	{
 		(IsP1 ? GameInstance->BattleData.P1Assist : GameInstance->BattleData.P2Assist) = Assist;
 	}
-	if (!Assist || !Assist->PlayerClass) return;
-	Shown = GetWorld()->SpawnActor<APlayerObject>(Assist->PlayerClass);
+	if (!Assist || !Assist->LoadPlayerClass()) return; // Madrone change: soft class
+	Shown = GetWorld()->SpawnActor<APlayerObject>(Assist->LoadPlayerClass());
 	Shown->InitPlayer();
 	Shown->CharaSelectGameState = this;
 	Shown->SetDefaultComponentVisibility();

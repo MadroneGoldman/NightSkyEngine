@@ -100,6 +100,11 @@ public:
 	/** Madrone change: P2_AssistTeammate, the opponent's dedicated assist (P2Assist), called like P1's. */
 	void Init(APlayerObject* P1, APlayerObject* P2, APlayerObject* P1_TagTeammate = nullptr, APlayerObject* P1_AssistTeammate = nullptr, TArray<APlayerObject*> P2Allies = {}, APlayerObject* P2_AssistTeammate = nullptr);
 
+	/** Madrone change: end of a battle (or an aborted one): empties the fighter and sort lists and keeps the pooled
+	 * battle objects for the next battle, each put back as a newly spawned one (ABattleObject::RestoreSpawnState).
+	 * With ns.Battle.KeepObjectPool 0 it destroys them as before. Also logs the battle's peak object count. */
+	void ReleaseBattleObjects();
+
 private:
 	/** Position, height, in the game's own units. Never changes during a fight, so rollback doesn't need it. */
 	TArray<FIntPoint> FloorPoints;

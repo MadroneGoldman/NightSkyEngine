@@ -15,8 +15,30 @@
 #include "Camera/CameraComponent.h"
 #include "LevelSequenceActor.h"
 #include "NightSkyEngine/Data/BattleExtensionData.h"
+#include "NightSkyEngine/Miscellaneous/Logging.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NightSkyWTGameState)
+
+// Madrone change: 0 destroys the pooled battle objects after every overworld battle and spawns new ones for the next,
+// as before (to compare, e.g. under synctest).
+static TAutoConsoleVariable<int32> CVarKeepObjectPool(TEXT("ns.Battle.KeepObjectPool"), 1,
+	TEXT("1: overworld (WT) battles keep their pooled battle objects between battles. 0: destroy and respawn them."));
+
+void ANightSkyWTGameState::ReleaseBattleObjects()
+{
+	LogPeakActiveObjects();
+	const bool bKeep = CVarKeepObjectPool.GetValueOnGameThread() != 0;
+	for (ABattleObject* Object : Objects)
+	{
+		if (!IsValid(Object)) continue;
+		if (bKeep) Object->RestoreSpawnState();
+		else Object->Destroy();
+	}
+	if (!bKeep) Objects.Empty();
+	Players.Empty();
+	SortedObjects.Empty();
+	ObjectSpawnOrder.Empty();
+}
 
 // Sets default values
 ANightSkyWTGameState::ANightSkyWTGameState()
@@ -145,13 +167,35 @@ void ANightSkyWTGameState::Init(APlayerObject* P1, APlayerObject* P2,APlayerObje
 	if (P1Assist) SortedObjects.Add(P1Assist);
 	if (P2Assist) SortedObjects.Add(P2Assist);
 
+	// Madrone change: the pool is kept between battles (ReleaseBattleObjects). A kept object is put back exactly as a
+	// new one (RestoreSpawnState), so the battle starts from the same bytes whether this machine's pool is new or used.
+	const bool bReusePool = CVarKeepObjectPool.GetValueOnGameThread() != 0 && MaxBattleObjects > 0 && Objects.Num() == MaxBattleObjects
+		&& !Objects.ContainsByPredicate([](const ABattleObject* Object) { return !IsValid(Object) || Object->GetClass() != ABattleObject::StaticClass(); });
+	if (!bReusePool)
+	{
+		for (ABattleObject* Object : Objects)
+		{
+			if (IsValid(Object)) Object->Destroy();
+		}
+		Objects.Reset();
+	}
 	for (int i = 0; i < MaxBattleObjects; i++)
 	{
-		Objects.Add(GetWorld()->SpawnActor<ABattleObject>(ABattleObject::StaticClass(), BattleSceneTransform));
+		if (bReusePool)
+		{
+			Objects[i]->RestoreSpawnState();
+			Objects[i]->SetActorTransform(BattleSceneTransform);
+		}
+		else
+		{
+			Objects.Add(GetWorld()->SpawnActor<ABattleObject>(ABattleObject::StaticClass(), BattleSceneTransform));
+			Objects[i]->AddTickPrerequisiteActor(this);
+			Objects[i]->DisableUnusedTick(); // Madrone change: its tick does nothing while it has a game state
+		}
 		Objects[i]->GameState = this;
-		Objects[i]->AddTickPrerequisiteActor(this);
-		SortedObjects.Add(Objects.Last());
+		SortedObjects.Add(Objects[i]);
 	}
+	UE_LOG(LogNightSkyEngine, Verbose, TEXT("WT battle init: %s %d pooled battle objects"), bReusePool ? TEXT("reused") : TEXT("spawned"), Objects.Num());
 	// Madrone change: as NSE's own Init, so SortObjects keeps spawn order (deterministic after a rollback load)
 	ObjectSpawnOrder = SortedObjects;
 
@@ -412,15 +456,7 @@ void ANightSkyWTGameState::Tick(float DeltaTime)
 		bIsMatchEnd = false;
 		// Madrone change: battle particles aren't aged after this (desired age mode): they would freeze in the overworld.
 		if (IsValid(ParticleManager)) ParticleManager->ClearParticles();
-		// Init spawns MaxBattleObjects pooled objects for every battle; destroy them, or every WT battle leaks them.
-		for (ABattleObject* Object : Objects)
-		{
-			if (IsValid(Object)) Object->Destroy();
-		}
-		Objects.Empty();
-		Players.Empty();
-		SortedObjects.Empty();
-		ObjectSpawnOrder.Empty(); // Madrone change
+		ReleaseBattleObjects(); // Madrone change: the pool is kept for the next battle (it was destroyed and respawned)
 		// Madrone change: pointers to fighters the overworld destroys after the battle (the HUD reads them)
 		P1Assist = nullptr;
 		P2Assist = nullptr;

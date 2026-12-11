@@ -321,6 +321,11 @@ public:
 	TSubclassOf<ABattleObject> BattleObjectClass = ABattleObject::StaticClass();
 	UPROPERTY()
 	TArray<ABattleObject*> Objects {};
+	/** Madrone change: the most pooled battle objects active at once in the current battle, for sizing
+	 * MaxBattleObjects (-1: no battle frame yet). Not battle state. Logged when the battle ends (LogPeakActiveObjects). */
+	int32 PeakActiveObjects = -1;
+	/** Madrone change: logs PeakActiveObjects (Verbose; Log with ns.Battle.LogPeakObjects 1) and clears it. */
+	void LogPeakActiveObjects();
 	UPROPERTY(BlueprintReadOnly)
 	TArray<APlayerObject*> Players {};
 	/** Madrone change: the side's dedicated assist (P1Assist / P2Assist), or null. */

@@ -26,17 +26,31 @@ void AParticleManager::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 }
 
-void AParticleManager::UpdateParticles()
+void AParticleManager::UpdateParticles(const int32 Frame)
 {
 	BattleParticles.RemoveAll([=](const FBattleParticle& Particle)
 	{
 		return !IsValid(Particle.NiagaraComponent);
 	});
-	for (const auto [NiagaraComponent, ParticleOwner] : BattleParticles)
+	for (FBattleParticle& Particle : BattleParticles)
 	{
+		UNiagaraComponent* NiagaraComponent = Particle.NiagaraComponent;
+		const ABattleObject* ParticleOwner = Particle.ParticleOwner;
+		NiagaraComponent->SetPaused(false);
+		// Madrone change: spawned by a frame re-run after a rollback. Those frames don't age particles, so give it the
+		// frames it missed (a few at most: the rollback window).
+		if (Particle.bSpawnedInResim)
+		{
+			Particle.bSpawnedInResim = false;
+			const int32 Missed = FMath::Clamp(Frame - Particle.SpawnFrame - 1, 0, 16);
+			if (Missed > 0)
+			{
+				NiagaraComponent->AdvanceSimulation(Missed, OneFrame);
+				NiagaraComponent->SetDesiredAge(NiagaraComponent->GetDesiredAge() + Missed * OneFrame);
+			}
+		}
 		if (IsValid(ParticleOwner) && ParticleOwner->IsStopped())
 		{
-			NiagaraComponent->SetPaused(false);
 			NiagaraComponent->AdvanceSimulation(1, OneFrame / 1000);
 			NiagaraComponent->SetDesiredAge(NiagaraComponent->GetDesiredAge());
 			if (NiagaraComponent->IsComplete())
@@ -46,7 +60,6 @@ void AParticleManager::UpdateParticles()
 			}
 			continue;
 		}
-		NiagaraComponent->SetPaused(false);
 		NiagaraComponent->AdvanceSimulation(1, OneFrame);
 		NiagaraComponent->SetDesiredAge(NiagaraComponent->GetDesiredAge() + OneFrame);
 		if (NiagaraComponent->IsComplete())
@@ -74,24 +87,37 @@ void AParticleManager::PauseParticles()
 	{
 		return !IsValid(Particle.NiagaraComponent);
 	});
-	for (const auto BattleParticle : BattleParticles)
+	for (const FBattleParticle& BattleParticle : BattleParticles)
 	{
 		BattleParticle.NiagaraComponent->SetPaused(true);
 	}
 }
 
-void AParticleManager::RollbackParticles(int RollbackFrames)
+void AParticleManager::EndFrame(const int32 Frame, const bool bResimulating)
 {
-	for (const auto BattleParticle : BattleParticles)
+	// New particles are at the end of the list (nothing reorders it).
+	for (int32 i = BattleParticles.Num() - 1; i >= 0 && BattleParticles[i].SpawnFrame < 0; i--)
 	{
-		const auto NiagaraComponent = BattleParticle.NiagaraComponent;
-		const int32 RollbackTime = NiagaraComponent->GetDesiredAge() * (1 / OneFrame) - RollbackFrames;
-		if (RollbackTime < 0)
+		FBattleParticle& Particle = BattleParticles[i];
+		Particle.SpawnFrame = Frame;
+		Particle.bSpawnedInResim = bResimulating;
+		if (bResimulating && IsValid(Particle.NiagaraComponent)) Particle.NiagaraComponent->SetPaused(true);
+	}
+	if (!bResimulating) PauseParticles();
+}
+
+void AParticleManager::RollbackParticles(const int32 ToFrame)
+{
+	for (int32 i = BattleParticles.Num() - 1; i >= 0; i--)
+	{
+		const FBattleParticle& Particle = BattleParticles[i];
+		// Spawned before the frame rolled back to (or outside the simulation): the rollback doesn't undo it.
+		if (Particle.SpawnFrame < ToFrame) continue;
+		if (IsValid(Particle.NiagaraComponent))
 		{
-			NiagaraComponent->Deactivate();
-			continue;
+			Particle.NiagaraComponent->Deactivate();
+			Particle.NiagaraComponent->DestroyComponent();
 		}
-		NiagaraComponent->ResetSystem();
-		NiagaraComponent->AdvanceSimulation(RollbackTime, OneFrame);
+		BattleParticles.RemoveAt(i);
 	}
 }

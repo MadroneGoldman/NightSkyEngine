@@ -33,17 +33,19 @@ void ANightSkyVSInfoGameState::BeginPlay()
 		0, PKG_ContainsMap);
 	for (const auto &PrimaryCharaData : GameInstance->BattleData.PlayerListP1)
 	{
-		if (PrimaryCharaData == nullptr) continue;
+		// Madrone change: the fighter class is a soft reference; this is the screen that loads it for the battle
+		if (const UPrimaryCharaData* Loaded = PrimaryCharaData.LoadSynchronous(); !Loaded || Loaded->PlayerClass.IsNull()) continue;
 		++TotalCharaPackageCount;
-		LoadPackageAsync(PrimaryCharaData->PlayerClass->GetPathName(),
+		LoadPackageAsync(PrimaryCharaData->PlayerClass.ToSoftObjectPath().GetLongPackageName(),
 			FLoadPackageAsyncDelegate::CreateUObject(this,
 				&ANightSkyVSInfoGameState::OnCharaPackageLoaded));
 	}
 	for (const auto &PrimaryCharaData : GameInstance->BattleData.PlayerListP2)
 	{
-		if (PrimaryCharaData == nullptr) continue;
+		// Madrone change: the fighter class is a soft reference; this is the screen that loads it for the battle
+		if (const UPrimaryCharaData* Loaded = PrimaryCharaData.LoadSynchronous(); !Loaded || Loaded->PlayerClass.IsNull()) continue;
 		++TotalCharaPackageCount;
-		LoadPackageAsync(PrimaryCharaData->PlayerClass->GetPathName(),
+		LoadPackageAsync(PrimaryCharaData->PlayerClass.ToSoftObjectPath().GetLongPackageName(),
 			FLoadPackageAsyncDelegate::CreateUObject(this,
 				&ANightSkyVSInfoGameState::OnCharaPackageLoaded));
 	}

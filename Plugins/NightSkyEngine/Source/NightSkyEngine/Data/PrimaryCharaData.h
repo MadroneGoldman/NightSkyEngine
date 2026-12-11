@@ -11,6 +11,7 @@
 
 class APlayerObject;
 class UNSECharacterExtension;
+struct FStreamableHandle;
 
 /**
  * 
@@ -38,8 +39,24 @@ public:
 	UTexture2D* CharaSelectIcon;
 	UPROPERTY(BlueprintReadOnly, EditAnywhere)
 	UTexture2D* CharaSplashIcon;
+	/** The fighter Blueprint. Madrone change: a soft reference (was TSubclassOf), so loading this data asset for a name,
+	 * an icon or Is Assist no longer loads the fighter, its meshes, states, animations and sounds. Battles load it
+	 * (LoadPlayerClass) when they spawn the fighter; FNSEFighterPreload loads it in the background before that. Old
+	 * assets load unchanged (the saved object reference converts); re-save them to drop the hard import. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere)
-	TSubclassOf<APlayerObject> PlayerClass;
+	TSoftClassPtr<APlayerObject> PlayerClass;
+
+	/** Madrone change: the fighter class, loaded now if it isn't yet (blocks; instant when it was preloaded). */
+	UFUNCTION(BlueprintCallable, Category="Character")
+	TSubclassOf<APlayerObject> LoadPlayerClass() const;
+
+	/** Madrone change: the fighter class if it's loaded already, else none (never loads). */
+	UFUNCTION(BlueprintPure, Category="Character")
+	TSubclassOf<APlayerObject> GetPlayerClass() const;
+
+	/** Madrone change: a fighter class is set (loaded or not). */
+	UFUNCTION(BlueprintPure, Category="Character")
+	bool HasPlayerClass() const { return !PlayerClass.IsNull(); }
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere)
 	bool IsAssist = false;
@@ -106,4 +123,31 @@ public:
 		if (CharaName.IsNone()) return FGameplayTag();
 		return FGameplayTag::RequestGameplayTag(FName(*(TEXT("Character.") + CharaName.ToString())), false);
 	}
+};
+
+/**
+ * Madrone change: loads fighters in the background before a battle needs them: each character's data asset, then its
+ * fighter class (and its Default Tag Partner's), so the blocking loads at battle start find them in memory. Keep it
+ * alive until the fighters are spawned (the handles keep the classes loaded); Reset or destroy it to let go.
+ * Game thread only.
+ */
+struct NIGHTSKYENGINE_API FNSEFighterPreload
+{
+	/** Starts loading this character (nothing if it's null or already requested). */
+	void Request(const TSoftObjectPtr<UPrimaryCharaData>& CharaData);
+	/** Drops the handles: what nothing else references can be unloaded again. Loads still running are not cancelled. */
+	void Reset();
+	bool IsEmpty() const { return Requested.IsEmpty(); }
+	/** Any requested load still running. */
+	bool IsLoading() const;
+
+private:
+	struct FShared
+	{
+		TArray<TSharedPtr<FStreamableHandle>> Handles;
+	};
+	TSharedPtr<FShared> Shared;
+	TSet<FSoftObjectPath> Requested;
+
+	static void RequestClass(const TSharedPtr<FShared>& To, const TSoftObjectPtr<UPrimaryCharaData>& CharaData, int32 Depth);
 };

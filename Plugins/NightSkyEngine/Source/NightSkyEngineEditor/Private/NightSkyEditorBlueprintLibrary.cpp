@@ -99,7 +99,8 @@ namespace NightSkyPortrait
 UTexture2D* UNightSkyEditorBlueprintLibrary::GenerateCharacterPortrait(UPrimaryCharaData* CharaData, int32 Size, float FrameHeightCm)
 {
 	using namespace NightSkyPortrait;
-	if (!CharaData || !CharaData->PlayerClass)
+	const TSubclassOf<APlayerObject> FighterClass = CharaData ? CharaData->LoadPlayerClass() : nullptr; // Madrone change: soft class
+	if (!FighterClass)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("GenerateCharacterPortrait: %s has no Player Class"), *GetNameSafe(CharaData));
 		return nullptr;
@@ -113,10 +114,10 @@ UTexture2D* UNightSkyEditorBlueprintLibrary::GenerateCharacterPortrait(UPrimaryC
 	FActorSpawnParameters Params;
 	Params.ObjectFlags |= RF_Transient;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	APlayerObject* Fighter = World->SpawnActor<APlayerObject>(CharaData->PlayerClass, FTransform::Identity, Params);
+	APlayerObject* Fighter = World->SpawnActor<APlayerObject>(FighterClass, FTransform::Identity, Params);
 	if (!Fighter)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("GenerateCharacterPortrait: couldn't spawn %s"), *GetNameSafe(CharaData->PlayerClass));
+		UE_LOG(LogTemp, Warning, TEXT("GenerateCharacterPortrait: couldn't spawn %s"), *GetNameSafe(FighterClass));
 		return nullptr;
 	}
 

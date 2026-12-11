@@ -2281,7 +2281,51 @@ void ABattleObject::InitObject()
 	for (const auto& Component : Components)
 	{
 		Component->AddTickPrerequisiteActor(this);
+		// Madrone change: this actor's own tick may be off (DisableUnusedTick), and a disabled tick orders nothing:
+		// keep the components after the game state directly.
+		if (GameState) Component->AddTickPrerequisiteActor(GameState);
 	}
+}
+
+void ABattleObject::RestoreSpawnState()
+{
+	if (IsPlayer) return;
+	if (IsValid(LinkedParticle))
+	{
+		LinkedParticle->SetVisibility(false);
+		LinkedParticle->Deactivate();
+		LinkedParticle->DestroyComponent();
+	}
+	LinkedParticle = nullptr;
+	// A link actor belongs to the fighter that stored it and goes with it; only let go of it (LinkedActor is SaveGame,
+	// cleared below).
+	if (IsValid(LinkedActor)) LinkedActor->SetActorHiddenInGame(true);
+
+	// Exactly what a new object of this class holds: the block rollback copies, then the SaveGame properties rollback
+	// serializes (some live outside the block: arrays, the link actor).
+	const ABattleObject* Defaults = GetClass()->GetDefaultObject<ABattleObject>();
+	FMemory::Memcpy(&ObjSync, &Defaults->ObjSync, SizeOfBattleObject);
+	for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
+	{
+		if (It->HasAnyPropertyFlags(CPF_SaveGame)) It->CopyCompleteValue_InContainer(this, Defaults);
+	}
+	ObjectState = nullptr; // it was a copy of a state of the last battle's fighter
+	bSkipCounterHitColor = false;
+	CosmeticWarpOffset = FVector::ZeroVector;
+	CosmeticWarpYaw = 0.f;
+	SetActorScale3D(FVector::OneVector);
+	SetActorHiddenInGame(Defaults->IsHidden());
+}
+
+void ABattleObject::DisableUnusedTick()
+{
+	if (IsPlayer) return;
+	// A Blueprint battle object class with its own Event Tick keeps ticking.
+	if (const UFunction* TickEvent = GetClass()->FindFunctionByName(TEXT("ReceiveTick")))
+	{
+		if (const UClass* TickClass = TickEvent->GetOwnerClass(); TickClass && !TickClass->HasAnyClassFlags(CLASS_Native)) return;
+	}
+	SetActorTickEnabled(false);
 }
 
 void ABattleObject::Update()

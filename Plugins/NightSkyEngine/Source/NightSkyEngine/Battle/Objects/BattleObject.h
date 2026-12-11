@@ -1123,6 +1123,17 @@ public:
 	// resets object for next use
 	void ResetObject();
 
+	/** Madrone change: puts a pooled object back exactly as a newly spawned one, for a pool kept between battles
+	 * (ANightSkyWTGameState): the rollback block (ObjSync..ObjSyncEnd) and every SaveGame property are copied from the
+	 * class defaults, the object state and cosmetic leftovers are dropped. Unlike ResetObject it reads nothing from
+	 * the last battle's fighters or game state lists (they may be destroyed). Not for players. */
+	void RestoreSpawnState();
+
+	/** Madrone change: turns the actor tick off for a pooled object. ABattleObject::Tick only clears a draw offset
+	 * while there is no game state, and a pooled object always has one. Left on for a Blueprint class with its own
+	 * Event Tick. Its components keep ticking after the game state (InitObject). */
+	void DisableUnusedTick();
+
 	/*
 	 * Blueprint callable functions.
 	 */
