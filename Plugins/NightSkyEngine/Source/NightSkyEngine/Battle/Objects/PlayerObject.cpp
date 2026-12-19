@@ -3420,6 +3420,7 @@ void APlayerObject::OnStateChange()
 {
 	// Madrone change: every primary state change decides whether the new move counts as a simple input
 	bSimpleInput = bEnteringSimpleInput;
+	StateEntryCount++; // Madrone change: ground trails
 	if (!GameState) return;
 
 	CallSubroutine(Subroutine_Cmn_OnStateChange);
@@ -3596,6 +3597,8 @@ void APlayerObject::RoundInit(bool ResetHealth)
 	SpeedZ = 0;
 	Gravity = JumpGravity;
 	Inertia = 0;
+	GripLastPosX = MIN_int32; // Madrone change: a round start or reset doesn't count as movement on slippery ground
+	GroundGrip = 100; // Madrone change
 	Pushback = 0;
 	ActionTime = 0;
 	PushHeight = 0;

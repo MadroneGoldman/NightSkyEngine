@@ -112,11 +112,36 @@ void ABattleObject::FollowBattleFloor(const bool bWasOnFloor, const bool bRootMo
 	}
 }
 
+void ABattleObject::ApplyGroundGrip(const int32 PosXBeforeMove, const bool bWasGrounded)
+{
+	// MIN_int32: no last move yet (a fresh object, a round start or training reset that placed a fighter).
+	const bool bHadLast = GripLastPosX != MIN_int32;
+	const int32 LastMove = bHadLast ? PosXBeforeMove - GripLastPosX : 0;
+	GripLastPosX = PosXBeforeMove;
+	const int32 Grip = FMath::Clamp(GroundGrip, 1, 100);
+	GroundGrip = 100;
+	if (!bHadLast || Grip >= 100 || !bWasGrounded || PosY > GroundHeight) return;
+	if (IsPlayer && Player->PlayerFlags & PLF_IsThrowLock) return;
+	// Last frame's movement after walls and pushes. A warp (far more than any run) starts the slide fresh.
+	constexpr int32 MaxSlidePerFrame = 100000;
+	if (LastMove > MaxSlidePerFrame || LastMove < -MaxSlidePerFrame) return;
+	const int32 Wanted = PosX - PosXBeforeMove;
+	// Only slowing down or stopping slides. Speeding up keeps full control, and so does turning: a hit's pushback against
+	// the slide, or walking back, takes over at once (a hit on ice still pushes, and its pushback then slides on).
+	if (Wanted != 0 && (Wanted > 0) != (LastMove > 0)) return;
+	if (FMath::Abs(Wanted) >= FMath::Abs(LastMove)) return;
+	int32 Moved = LastMove + (Wanted - LastMove) * Grip / 100;
+	// Integer division can leave it at LastMove for good: always at least one unit toward what was wanted.
+	if (Moved == LastMove) Moved += Wanted > LastMove ? 1 : -1;
+	PosX = PosXBeforeMove + Moved;
+}
+
 void ABattleObject::Move()
 {
 	const bool bHasBattleFloor = GameState && GameState->HasBattleFloor();
 	const bool bWasGrounded = PosY <= GroundHeight && SpeedY <= 0;
 	const int32 PosYBeforeMove = PosY;
+	const int32 PosXBeforeMove = PosX; // Madrone change: GroundGrip
 	bool bRootMotionMove = false;
 	ON_SCOPE_EXIT
 	{
@@ -124,6 +149,11 @@ void ABattleObject::Move()
 		// but not a walk animation's few centimetres of bob.
 		constexpr int32 RootMotionBob = static_cast<int32>(3 * COORD_SCALE);
 		if (bHasBattleFloor) FollowBattleFloor(bWasGrounded && PosY <= PosYBeforeMove + RootMotionBob, bRootMotionMove, PosYBeforeMove);
+	};
+	ON_SCOPE_EXIT
+	{
+		// Madrone change: slippery ground (runs before the floor follow above). Integers only, so it rolls back alike.
+		ApplyGroundGrip(PosXBeforeMove, bWasGrounded);
 	};
 
 	if (!IsPlayer)
@@ -615,8 +645,13 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 	const bool bAttackedInvulnerable = AttackedObj->bIsNeutral && !AttackedObj->IsPlayer
 		                                   ? false
 		                                   : AttackedObj->Player->IsInvulnerable(this);
-	if (AttackFlags & ATK_IsAttacking && AttackFlags & ATK_HitActive && AttackedObj->ObjectsToIgnoreHitsFrom.Find(this)
-		== INDEX_NONE && !bAttackedInvulnerable)
+	// Madrone change: an environment attacker (a burning ground field cell) uses no ignore list: its extension keeps one
+	// burn lock per victim instead (CanHitObject), so several cells under one fighter hit once.
+	// Environment objects (ground field cells) are never hit by normal hits: only elements reach them.
+	if (AttackedObj->bEnvironment) return;
+	if (AttackFlags & ATK_IsAttacking && AttackFlags & ATK_HitActive
+		&& (bEnvironment || AttackedObj->ObjectsToIgnoreHitsFrom.Find(this) == INDEX_NONE) && !bAttackedInvulnerable
+		&& (!bEnvironment || GameState->ExtensionsCanHitObject(this, AttackedObj, false)))
 	{
 		auto AttackedPlayer = Cast<APlayerObject>(AttackedObj);
 		if (!AttackedPlayer)
@@ -624,10 +659,11 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 			if (CheckBoxOverlap(AttackedObj, BOX_Hit, FGameplayTag::EmptyTag, BOX_Hurt, FGameplayTag::EmptyTag))
 			{
 				AttackedObj->AttackOwner = this;
-				AttackedObj->ObjectsToIgnoreHitsFrom.AddUnique(this);
+				if (!bEnvironment) AttackedObj->ObjectsToIgnoreHitsFrom.AddUnique(this); // Madrone change
 				AttackFlags |= ATK_HasHit;
 				if (AttackFlags & ATK_SetPlayerHit) Player->AttackFlags |= ATK_HasHit;
 				AttackTarget = AttackedObj;
+				GameState->ExtensionsOnHitConnected(this, AttackedObj); // Madrone change
 
 				if (AttackedObj->SuperArmorSuccess(this))
 				{
@@ -682,14 +718,16 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 		if (CheckBoxOverlap(AttackedObj, BOX_Hit, FGameplayTag::EmptyTag, BOX_Hurt, FGameplayTag::EmptyTag))
 		{
 			AttackedPlayer->AttackOwner = this;
-			AttackedPlayer->ObjectsToIgnoreHitsFrom.AddUnique(this);
+			if (!bEnvironment) AttackedPlayer->ObjectsToIgnoreHitsFrom.AddUnique(this); // Madrone change
 			AttackedPlayer->FaceOpponent();
 			AttackedPlayer->HaltMomentum();
 			AttackFlags |= ATK_HasHit;
 			if (AttackFlags & ATK_SetPlayerHit) Player->AttackFlags |= ATK_HasHit;
 			AttackTarget = AttackedPlayer;
+			GameState->ExtensionsOnHitConnected(this, AttackedPlayer); // Madrone change
 
-			if (AttackedPlayer->MiscFlags & MISC_Parrying)
+			// Madrone change: environment hits (burning ground) are never parried.
+			if (!bEnvironment && AttackedPlayer->MiscFlags & MISC_Parrying)
 			{
 				AttackedPlayer->CallSubroutine(AttackedPlayer->HandleParrySubroutineName);
 				// 1 on successful parry, 0 else.
@@ -705,7 +743,7 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 				}
 			}
 			// Madrone change: 3rd Strike parry (a fighter with bThirdStrikeParry tapped toward the hit in time).
-			if (AttackedPlayer->TryThirdStrikeParry(this)) return;
+			if (!bEnvironment && AttackedPlayer->TryThirdStrikeParry(this)) return;
 			// flag set here because hitting a parrying opponent doesn't stun them.
 			AttackedPlayer->PlayerFlags |= PLF_IsStunned;			TriggerEvent(EVT_HitOrBlock, StateMachine_Primary);
 			// Madrone change: Baroque Cancel slowdown that isn't persistent ends on either fighter's hit or block.
@@ -733,7 +771,8 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 
 				// Madrone change: Just Defend (back pressed just before the hit): no chip damage, a little health back,
 				// its own effect. Guard effects are mirrored by side (CreateGuardParticle).
-				const bool bJustDefend = AttackedPlayer->IsJustDefend();
+				// Madrone change: an environment hit (burning ground) gives no Just Defend, no chip and no meter.
+				const bool bJustDefend = !bEnvironment && AttackedPlayer->IsJustDefend();
 				CreateGuardParticle(bJustDefend ? Particle_JustDefend : Particle_Guard, AttackedPlayer);
 				TriggerEvent(EVT_Block, StateMachine_Primary);
 				if (AttackedPlayer->IsMainPlayer())
@@ -743,7 +782,7 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 
 				int32 ChipDamage = NormalHit.Damage * HitCommon.ChipDamagePercent / 100;
 				if (bSimpleInput) ChipDamage = UNightSkyBattleRules::ScaleSimpleInputDamage(ChipDamage); // Madrone change
-				if (bJustDefend) ChipDamage = 0; // Madrone change
+				if (bJustDefend || bEnvironment) ChipDamage = 0; // Madrone change
 				AttackedPlayer->CurrentHealth -= ChipDamage;
 				if (bJustDefend) AttackedPlayer->ApplyJustDefend(); // Madrone change
 
@@ -773,9 +812,12 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 						AttackedPlayer->Pushback = 0;
 					}
 				}
-				AttackedPlayer->AddMeter(
-					NormalHit.Damage * AttackedPlayer->MeterPercentOnReceiveHitGuard / 100);
-				Player->AddMeter(NormalHit.Damage * Player->MeterPercentOnHitGuard / 100);
+				if (!bEnvironment) // Madrone change
+				{
+					AttackedPlayer->AddMeter(
+						NormalHit.Damage * AttackedPlayer->MeterPercentOnReceiveHitGuard / 100);
+					Player->AddMeter(NormalHit.Damage * Player->MeterPercentOnHitGuard / 100);
+				}
 			}
 			else if (AttackedPlayer->SuperArmorSuccess(this))
 			{
@@ -793,7 +835,7 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 				{
 				case ARM_Guard:
 					{
-						if (AttackedPlayer->SuperArmorData.bArmorTakeChipDamage)
+						if (AttackedPlayer->SuperArmorData.bArmorTakeChipDamage && !bEnvironment) // Madrone change
 						{
 							int32 ChipDamage = NormalHit.Damage * HitCommon.ChipDamagePercent /
 								100;
@@ -854,7 +896,8 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 				if (AttackedPlayer->SuperArmorData.bArmorDisableIncomingHit)
 					EnableHit(false);
 			}
-			else if (!GameState->ShouldCounterHit(AttackedPlayer)) // Madrone change: training can force counter hits
+			// Madrone change: training can force counter hits; environment hits never counter.
+			else if (bEnvironment || !GameState->ShouldCounterHit(AttackedPlayer))
 			{
 				AttackedPlayer->PlayerFlags &= ~PLF_ReceivedCounterHit;
 
@@ -878,7 +921,8 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 					return;
 				}
 
-				const FHitData Data = InitHitDataByAttackLevel(false);
+				FHitData Data = InitHitDataByAttackLevel(false);
+				GameState->ExtensionsModifyLandingHit(this, AttackedPlayer, Data); // Madrone change: element rules (Wet)
 				CreateCommonParticle(HitCommon.HitVFX, POS_Col,
 				                     FVector(0, 0, 0),
 				                     FRotator(HitCommon.HitAngle, 0, 0));
@@ -934,7 +978,8 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 				}
 
 				const FHitData Data = InitHitDataByAttackLevel(false);
-				const FHitData CounterData = InitHitDataByAttackLevel(true);
+				FHitData CounterData = InitHitDataByAttackLevel(true);
+				GameState->ExtensionsModifyLandingHit(this, AttackedPlayer, CounterData); // Madrone change: element rules
 				CreateCommonParticle(HitCommon.HitVFX, POS_Col, FVector(0, 0, 0),
 				                     FRotator(HitCommon.HitAngle, 0, 0));
 				PlayCommonSound(HitCommon.HitSFX);
@@ -959,6 +1004,15 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 void ABattleObject::HandleCustomCollision_PreHit(ABattleObject* OtherObj)
 {
 	if (!(AttackFlags & ATK_CustomCollision)){return;}
+
+	// Madrone change: an elemental Special Hitbox over anyone's normal Hurtbox (wind pushing a fighter or a prop; element
+	// rules decide). Doesn't need the other's hit active, spends nothing, freezes nobody.
+	if (AttackFlags & ATK_IsAttacking && AttackFlags & ATK_HitActive && NormalHit.SpecialHitAction != HACTS_None
+		&& !OtherObj->bEnvironment
+		&& CheckBoxOverlap(OtherObj, BOX_Special_Hitbox, FGameplayTag::EmptyTag, BOX_Hurt, FGameplayTag::EmptyTag))
+	{
+		GameState->ExtensionsOnElementTouch(this, OtherObj, NormalHit.SpecialHitAction);
+	}
 	
 	if (AttackFlags & ATK_IsAttacking && AttackFlags & ATK_HitActive /* && OtherObj->Player->PlayerIndex != Player->
 		PlayerIndex*/
@@ -967,6 +1021,22 @@ void ABattleObject::HandleCustomCollision_PreHit(ABattleObject* OtherObj)
 		//if (CheckBoxOverlap(OtherObj, BOX_Custom, FGameplayTag::EmptyTag, BOX_Custom, FGameplayTag::EmptyTag))
 		if (CheckBoxOverlap(OtherObj, BOX_Special_Hitbox, FGameplayTag::EmptyTag, BOX_Special_Hurtbox, FGameplayTag::EmptyTag))
 		{
+			// Madrone change: environment contacts (ground field cells): nobody freezes, nobody's hit is spent, no clash
+			// effect. A cell touched by an element tells the extension; a cell's own element reaching something else
+			// (a gas puddle, a fuel prop) gives that thing the hit data and its HitOrBlock event, as an elemental hit does.
+			if ((bEnvironment || OtherObj->bEnvironment) && NormalHit.SpecialHitAction != HACTS_None)
+			{
+				if (!GameState->ExtensionsCanHitObject(this, OtherObj, true)) return;
+				if (!OtherObj->bEnvironment)
+				{
+					const FHitData Data = InitHitDataByAttackLevel(false);
+					OtherObj->ReceivedHitCommon = HitCommon;
+					OtherObj->ReceivedHit = Data;
+					OtherObj->TriggerEvent(EVT_HitOrBlock, StateMachine_Primary);
+				}
+				GameState->ExtensionsOnElementContact(this, OtherObj, NormalHit.SpecialHitAction);
+				return;
+			}
 			//TODO:: clean up some of the repeated code in these
 			if (IsPlayer && OtherObj->IsPlayer)
 			{
@@ -1534,6 +1604,7 @@ FHitData ABattleObject::InitHitDataByAttackLevel(bool IsCounter)
 
 void ABattleObject::HandleClashCollision(ABattleObject* OtherObj)
 {
+	if (bEnvironment || OtherObj->bEnvironment) return; // Madrone change: the environment never clashes
 	if (AttackFlags & ATK_IsAttacking && AttackFlags & ATK_HitActive && OtherObj->Player->PlayerIndex != Player->
 		PlayerIndex
 		&& OtherObj->AttackFlags & ATK_IsAttacking && OtherObj->AttackFlags & ATK_HitActive)
@@ -2383,6 +2454,8 @@ void ABattleObject::Update()
 			Hitstop = StopLinkObj->Hitstop;
 	}
 
+	if (bEnvironment) Hitstop = 0; // Madrone change: environment objects (ground field cells) never freeze
+
 	if (Hitstop > 0) //break if hitstop active.
 	{
 		Hitstop--;
@@ -2528,6 +2601,10 @@ void ABattleObject::ResetObject()
 	bPushImmovable = false; //Madrone change
 	bActsAsWall = false; //Madrone change
 	WallPressure = 0; //Madrone change
+	bEnvironment = false; //Madrone change
+	ContactGroup = 0; //Madrone change
+	GroundGrip = 100; //Madrone change
+	GripLastPosX = MIN_int32; //Madrone change
 	ObjectReg2 = 0;
 	ObjectReg3 = 0;
 	ObjectReg4 = 0;

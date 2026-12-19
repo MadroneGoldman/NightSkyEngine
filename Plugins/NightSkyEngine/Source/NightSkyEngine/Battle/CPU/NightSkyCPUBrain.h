@@ -26,6 +26,8 @@ public:
 	void Update();
 	void ResetParams();
 	bool SetInputs();
+	/** What the CPU holds this frame: the direction of the state it's in (UState::CPUHoldFrames), or neutral. */
+	int32 HeldStateInput() const;
 
 	int32 GetEnemyDistanceX() const;
 	int32 GetEnemyDistanceY() const;

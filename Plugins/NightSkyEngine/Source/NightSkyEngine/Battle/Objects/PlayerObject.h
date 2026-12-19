@@ -418,6 +418,10 @@ protected:
 
 public:
 	// Anything past here isn't saved or loaded for rollback, unless it has the SaveGame tag.
+	// Madrone change: counts primary state changes (same-state cancels too). A ground trail closes when it changes.
+	UPROPERTY(BlueprintReadOnly)
+	int32 StateEntryCount = 0;
+
 	uint32 PlayerSyncEnd;
 	/** Madrone change: set only while a state is being entered through a simple input list (read by OnStateChange). */
 	bool bEnteringSimpleInput = false;
@@ -951,6 +955,8 @@ public:
 	//checks input condition
 	UFUNCTION(BlueprintPure)
 	bool CheckInput(const FInputCondition& Input);
+	/** Madrone change: the state entered next frame (empty: none). The CPU holds a walk's direction from its first frame. */
+	const FGameplayTag& GetBufferedStateName() const { return BufferedStateName; }
 	//clear input buffer
 	UFUNCTION(BlueprintCallable)
 	void ClearInputBuffer();

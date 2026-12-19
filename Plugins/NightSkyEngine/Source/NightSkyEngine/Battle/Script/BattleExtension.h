@@ -36,4 +36,35 @@ public:
 	 */
 	UFUNCTION(BlueprintNativeEvent)
 	void Exec();
+
+	// Madrone change: C++ hooks, called on every extension of the game state (WitchTools ground fields and element rules,
+	// Docs/GroundFields.md). Everything here runs inside rollback unless it says otherwise: deterministic, no randomness
+	// outside BattleState.RandomManager.
+
+	/** Every battle frame after objects are sorted and before they update (fighter inputs, states, moves). Not during a
+	 * super freeze. */
+	virtual void OnBattleFrame() {}
+	/** Once per drawn frame, after visuals update, never while resimulating: read rolled-back state, drive visuals. */
+	virtual void OnDrawFrame() {}
+	/** Every round init, every battle format (training resets too). */
+	virtual void OnRoundInit() {}
+	/** Asked before Attacker tests its hit or elemental box against Target, when either is an environment object
+	 * (ABattleObject::bEnvironment). bElemental: the Special Hitbox / Special Hurtbox test (else the normal hit). False
+	 * skips the pair this frame. Asked every frame for every such pair, before boxes are tested: no side effects. */
+	virtual bool CanHitObject(ABattleObject* Attacker, ABattleObject* Target, bool bElemental) { return true; }
+	/** A normal hit's boxes overlapped (before parry, armor, block or the hit itself is decided). */
+	virtual void OnHitConnected(ABattleObject* Attacker, ABattleObject* Target) {}
+	/** The hit data of a landing hit, as it's made (InitHitDataByAttackLevel, Attacker->AttackTarget set): change it here
+	 * (an Electric hit on a Wet fighter does more). */
+	virtual void ModifyLandingHit(ABattleObject* Attacker, ABattleObject* Target, FHitData& Data) {}
+	/** An elemental Special Hitbox met an environment object's Special Hurtbox (Target->bEnvironment), or an environment
+	 * object's Special Hitbox met another object's Special Hurtbox (Source->bEnvironment). Nobody froze and the attack
+	 * wasn't spent. */
+	virtual void OnElementContact(ABattleObject* Source, ABattleObject* Target, ESpecialHitAction Element) {}
+	/** An elemental Special Hitbox overlapped another object's normal Hurtbox (wind pushing a fighter or a prop, every
+	 * frame it overlaps: keep your own lock). No filters: check invulnerability, throws and the element yourself. */
+	virtual void OnElementTouch(ABattleObject* Source, ABattleObject* Target, ESpecialHitAction Element) {}
+	/** The CPU weighs a movement or waiting state for Player (walks, dashes, jumps, stand, crouch; not attacks): what to
+	 * add to its weight (weights run about 0 to 200). Burning ground ahead makes walking forward a bad idea. */
+	virtual int32 GetCPUWeightOffset(const APlayerObject* Player, const UState* State) const { return 0; }
 };

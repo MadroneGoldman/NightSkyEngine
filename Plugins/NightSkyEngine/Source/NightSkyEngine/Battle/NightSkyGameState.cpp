@@ -29,6 +29,7 @@
 #include "NightSkyEngine/Battle/CPU/NightSkyAIController.h"
 #include "NightSkyEngine/Battle/CPU/NightSkyCPUBrain.h" // Madrone change
 #include "NightSkyEngine/Data/BattleExtensionData.h"
+#include "NightSkyEngine/Battle/Script/BattleExtension.h" // Madrone change: C++ hooks
 #include "NightSkyEngine/Data/PrimaryCharaData.h"
 #include "NightSkyEngine/Data/SubroutineData.h"
 #include "NightSkyEngine/Network/FighterRunners.h"
@@ -44,6 +45,11 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NightSkyGameState)
 
 // Madrone change: for sizing MaxBattleObjects. The peak is always logged at Verbose; 1 logs it at Log.
+// Madrone change: synctest checksum over objects and extensions too (CreateChecksum). Off: as before.
+static TAutoConsoleVariable<int32> CVarChecksumObjects(TEXT("ns.Rollback.ChecksumObjects"), 0,
+	TEXT("1: the rollback checksum also covers active objects' positions, registers and attack flags and every battle "
+		"extension's rolled-back data, so synctest catches them going out of sync. Costs a little per frame. Synctest only: "
+		"never differ between online peers."));
 static TAutoConsoleVariable<int32> CVarLogPeakObjects(TEXT("ns.Battle.LogPeakObjects"), 0,
 	TEXT("1: log each battle's peak number of active pooled battle objects (out of MaxBattleObjects) when it ends."));
 
@@ -544,6 +550,7 @@ void ANightSkyGameState::RoundInit()
 
 		UpdateCamera();
 		CallBattleExtension(BattleExtension_RoundInit);
+		for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnRoundInit(); // Madrone change
 		OnRoundInit.Broadcast(this); //Madrone change
 	}
 	else if (BattleState.BattleFormat == EBattleFormat::Tag)
@@ -605,6 +612,7 @@ void ANightSkyGameState::RoundInit()
 
 		UpdateCamera();
 		CallBattleExtension(BattleExtension_RoundInit);
+		for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnRoundInit(); // Madrone change
 		OnRoundInit.Broadcast(this); //Madrone change
 	}
 	else
@@ -642,6 +650,7 @@ void ANightSkyGameState::RoundInit()
 
 		UpdateCamera();
 		CallBattleExtension(BattleExtension_RoundInit);
+		for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnRoundInit(); // Madrone change
 		OnRoundInit.Broadcast(this); //Madrone change
 	}
 
@@ -954,6 +963,13 @@ void ANightSkyGameState::UpdateGameState(int32 Input1, int32 Input2, bool bShoul
 		BattleState.CurrentSequenceTime++;
 
 	SortObjects();
+
+	// Madrone change: battle extensions' frame (ground fields: follow owners, spread, grip under fighters), before anyone
+	// moves. Not in a super freeze.
+	if (!BattleState.SuperFreezeDuration)
+	{
+		for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnBattleFrame();
+	}
 
 	// Madrone change: the CPU runs inside rollback. FNightSkyCPUBrain keeps its state in the fighter's CPUState (rolled
 	// back) and draws only from BattleState.RandomManager, so it runs every frame, resimulated ones too (logging only
@@ -1429,9 +1445,13 @@ void ANightSkyGameState::HandleHitCollision() const
 			const bool bNeutralPair = (SortedObjects[i]->bIsNeutral || SortedObjects[j]->bIsNeutral) && SortedObjects[i] != SortedObjects[j];
 			const bool bOnScreenI = SortedObjects[i]->bIsNeutral || SortedObjects[i]->Player->PlayerFlags & PLF_IsOnScreen;
 			const bool bOnScreenJ = SortedObjects[j]->bIsNeutral || SortedObjects[j]->Player->PlayerFlags & PLF_IsOnScreen;
+			// Madrone change: objects of one contact group (ground field cells) never test each other.
+			const bool bSameContactGroup = SortedObjects[i]->ContactGroup != 0
+				&& SortedObjects[i]->ContactGroup == SortedObjects[j]->ContactGroup;
 			if ( (SortedObjects[i]->Player->PlayerIndex != SortedObjects[j]->Player->PlayerIndex || bNeutralPair)
 				&& bOnScreenI
-				&& bOnScreenJ)
+				&& bOnScreenJ
+				&& !bSameContactGroup)
 			{
 				SortedObjects[i]->HandleCustomCollision_PreHit(SortedObjects[j]);
 				SortedObjects[i]->HandleClashCollision(SortedObjects[j]);
@@ -1449,6 +1469,11 @@ void ANightSkyGameState::UpdateVisuals(bool bShouldResimulate) const
 		SortedObjects[i]->UpdateVisuals();
 		if (!bShouldResimulate)
 			SortedObjects[i]->UpdateVisualsNoRollback();
+	}
+	// Madrone change: extensions draw from rolled-back state, on drawn frames only.
+	if (!bShouldResimulate)
+	{
+		for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnDrawFrame();
 	}
 }
 
@@ -1703,6 +1728,28 @@ int32 ANightSkyGameState::CreateChecksum()
 	for (const auto Gauge : BattleState.GaugeP2)
 	{
 		Checksum += Gauge ^ Gauge << 16;
+	}
+
+	// Madrone change: for synctest, also fold in every active object and the battle extensions' rolled-back data, so a
+	// ground field (or anything else living in objects or extensions) that goes out of sync fails the test.
+	if (CVarChecksumObjects.GetValueOnGameThread() != 0)
+	{
+		for (int32 i = 0; i < BattleState.ActiveObjectCount && i < SortedObjects.Num(); i++)
+		{
+			const ABattleObject* Object = SortedObjects[i];
+			if (!Object || Object->IsPlayer) continue;
+			const int32 Values[] = {Object->ActionTime, Object->PosX, Object->PosY, Object->ObjectReg1, Object->ObjectReg2,
+				Object->ObjectReg3, Object->ObjectReg4, Object->ObjectReg5, Object->ObjectReg6, Object->ObjectReg7,
+				Object->ObjectReg8, static_cast<int32>(Object->AttackFlags)};
+			Checksum += static_cast<int32>(FCrc::MemCrc32(Values, sizeof(Values)));
+		}
+		for (UBattleExtension* Extension : BattleExtensions)
+		{
+			if (!Extension) continue;
+			TArray<uint8> Data;
+			Extension->SaveForRollback(Data);
+			Checksum += static_cast<int32>(FCrc::MemCrc32(Data.GetData(), Data.Num()));
+		}
 	}
 
 	return Checksum;
@@ -2676,6 +2723,37 @@ APlayerObject* ANightSkyGameState::GetMainPlayer(bool IsP1) const
 	return BattleState.MainPlayer[1];
 }
 
+bool ANightSkyGameState::ExtensionsCanHitObject(ABattleObject* Attacker, ABattleObject* Target, const bool bElemental) const
+{
+	for (UBattleExtension* Extension : BattleExtensions)
+	{
+		if (Extension && !Extension->CanHitObject(Attacker, Target, bElemental)) return false;
+	}
+	return true;
+}
+
+void ANightSkyGameState::ExtensionsOnHitConnected(ABattleObject* Attacker, ABattleObject* Target) const
+{
+	for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnHitConnected(Attacker, Target);
+}
+
+void ANightSkyGameState::ExtensionsModifyLandingHit(ABattleObject* Attacker, ABattleObject* Target, FHitData& Data) const
+{
+	for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->ModifyLandingHit(Attacker, Target, Data);
+}
+
+void ANightSkyGameState::ExtensionsOnElementContact(ABattleObject* Source, ABattleObject* Target,
+	const ESpecialHitAction Element) const
+{
+	for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnElementContact(Source, Target, Element);
+}
+
+void ANightSkyGameState::ExtensionsOnElementTouch(ABattleObject* Source, ABattleObject* Target,
+	const ESpecialHitAction Element) const
+{
+	for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnElementTouch(Source, Target, Element);
+}
+
 void ANightSkyGameState::CallBattleExtension(FGameplayTag Name)
 {
 	if (BattleExtensionNames.Find(FGameplayTag(Name)) != INDEX_NONE)
@@ -3333,8 +3411,11 @@ static bool SamePair(const FNSECharacterInteractionPair& A, const FNSECharacterI
 	return A.CharacterA == B.CharacterA && A.CharacterB == B.CharacterB && A.Event == B.Event;
 }
 
+ANightSkyGameState::FNSEOnInitBattleSystems ANightSkyGameState::OnInitBattleSystems; // Madrone change
+
 void ANightSkyGameState::InitCharacterSystems()
 {
+	OnInitBattleSystems.Broadcast(this); // Madrone change: plugins' battle extensions (ground fields)
 	for (UNSECharacterInteractionEvent* Event : InteractionEvents)
 	{
 		if (Event && Event->bActive) Event->StopEvent(true);

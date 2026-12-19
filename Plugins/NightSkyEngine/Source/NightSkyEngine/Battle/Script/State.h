@@ -504,6 +504,13 @@ public:
 	UPROPERTY(EditAnywhere)
 	bool bCPUUsable = true;
 	/**
+	 * Madrone change: for a state that lasts as long as its direction is held (a walk, a crawl): how many frames a CPU
+	 * keeps holding it on average (each time half to one and a half times this), unless it picks an attack, has to
+	 * defend or the ground ahead is dangerous. 0: it only taps it, and the state ends at once.
+	 */
+	UPROPERTY(EditAnywhere, meta = (ClampMin = 0))
+	int32 CPUHoldFrames = 0;
+	/**
 	 * Madrone change: the feet kept on the source's foot positions (leg IK) when this state starts. The state can change
 	 * it frame by frame with the player's Enable Foot IK / Disable Foot IK / Set Foot IK. Presentation only.
 	 */

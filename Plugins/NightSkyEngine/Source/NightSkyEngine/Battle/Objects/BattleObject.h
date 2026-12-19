@@ -232,6 +232,10 @@ enum ESpecialHitAction
 	HACTS_None UMETA(DisplayName="None"),
 	HACTS_Fire UMETA(DisplayName="Fire"),
 	HACTS_Water UMETA(DisplayName="Water"),
+	// Madrone change: standard elements (WitchTools Docs/ElementalHits.md, element rules). Appended: saved values stay put.
+	HACTS_Electric UMETA(DisplayName="Electric"),
+	HACTS_Ice UMETA(DisplayName="Ice"),
+	HACTS_Wind UMETA(DisplayName="Wind"),
 };
 
 // Used with the Floating Crumple hit action.
@@ -301,7 +305,7 @@ struct FWallBounceData
 	/*
 	 * Wall bounce gravity.
 	 * If this value is INT_MAX, it will be set to the received hit gravity.
-	 */
+	 */	
 	UPROPERTY(BlueprintReadWrite)
 	int32 WallBounceGravity = INT_MAX;
 	// Determines if wall bounce can happen anywhere, or only in stage corner.
@@ -1016,6 +1020,24 @@ public:
 	 * created, so a projectile from a simple-input special deals the reduced damage too. */
 	UPROPERTY(BlueprintReadOnly)
 	bool bSimpleInput = false;
+	/* Madrone change: an environment object (a ground field cell, WitchTools Docs/GroundFields.md). Its hits use no
+	 * ignore list and never clash; it never has hitstop; an elemental attack touching its Special Hurtbox tells its state
+	 * (UState::OnElementContact) and the attack goes on untouched (no clash, no hitstop, hit not spent). Its hits on
+	 * fighters can't be counter hits, are never parried, give no Just Defend heal, no chip and no meter. Normal hits never
+	 * reach it, and it must keep its hit active (ATK_HitActive) to be touched by elements. */
+	UPROPERTY(BlueprintReadOnly)
+	bool bEnvironment = false;
+	/* Madrone change: objects with the same non-zero contact group never test hits or elements against each other (the
+	 * cells of ground fields). */
+	int32 ContactGroup = 0;
+	/* Madrone change: how well this object grips the ground this frame, percent (100 = normal). Below 100 it slides
+	 * (grease, ice): each grounded frame its X movement only moves Grip percent of the way from last frame's movement
+	 * toward what the state asked for, unless that's faster the same way. Written each frame by whoever owns the ground
+	 * (a battle extension's OnBattleFrame) before objects update; set back to 100 after the move uses it. */
+	UPROPERTY(BlueprintReadWrite)
+	int32 GroundGrip = 100;
+	// Madrone change: PosX at the start of the last move, for GroundGrip (MIN_int32: none yet).
+	int32 GripLastPosX = MIN_int32;
 
 	// Anything past here isn't saved or loaded for rollback, unless it has the SaveGame tag.
 	uint32 ObjSyncEnd = 0;
@@ -1077,6 +1099,8 @@ protected:
 	virtual void BeginPlay() override;
 	// Moves object
 	void Move();
+	// Madrone change: slippery ground (GroundGrip), called at the end of Move.
+	void ApplyGroundGrip(int32 PosXBeforeMove, bool bWasGrounded);
 	/** A battle with a floor that isn't flat: the ground under this object, and staying on it while walking. */
 	void FollowBattleFloor(bool bWasOnFloor, bool bRootMotionMove, int32 PosYBeforeMove);
 	void CalculateHoming();

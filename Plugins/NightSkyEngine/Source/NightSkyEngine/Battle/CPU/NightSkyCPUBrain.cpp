@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
 #include "NightSkyEngine/Battle/Script/TeamAssistState.h" // Madrone change
+#include "NightSkyEngine/Battle/Script/BattleExtension.h" // Madrone change
 
 // Madrone change: the called-in assist's state name.
 namespace
@@ -72,7 +73,8 @@ void FNightSkyCPUBrain::Update()
 		return;
 	}
 
-	Player->StoredInputBuffer.Update(INP_Neutral);
+	const int32 HeldInput = HeldStateInput(); // Madrone change: UState::CPUHoldFrames
+	Player->StoredInputBuffer.Update(HeldInput);
 	Player->CPUState.bBlock = false;
 	
 	bool bDefendOnly = false;
@@ -229,6 +231,12 @@ void FNightSkyCPUBrain::Update()
 			       *Player->GetName(), *CurState->Name.ToString(), MaxWeight, GetEnemyDistanceX(), bDefendOnly ? 1 : 0,
 			       *BestProjectile.ToString(), BestProjectileWeight == INT_MIN ? 0 : BestProjectileWeight, AvailableStates.Num());
 		}
+		// Madrone change: while it holds a walk or crawl, only an attack ends that early; look again in a few frames.
+		if (HeldInput != INP_Neutral && CurState && !CurState->CPUData.bAttack)
+		{
+			Player->CPUState.WaitCount = 0;
+			return;
+		}
 		if (GetTargetState() != CurState && CurState != nullptr)
 		{
 			ResetParams();
@@ -238,6 +246,26 @@ void FNightSkyCPUBrain::Update()
 	
 	Player->CPUState.InputCount = FMath::Max(Player->CPUState.InputCount - InputCountLimit, 0);
 	if (SetInputs()) ResetParams();
+}
+
+int32 FNightSkyCPUBrain::HeldStateInput() const
+{
+	// Madrone change: UState::CPUHoldFrames. Read from the state it's in and its time there, so nothing new to roll back.
+	// A state typed last frame is only buffered now and entered this frame: it has to be held already.
+	const FStateMachine& Machine = Player->PrimaryStateMachine;
+	const int32 Buffered = Player->GetBufferedStateName().IsValid() ? Machine.GetStateIndex(Player->GetBufferedStateName()) : INDEX_NONE;
+	const bool bEntering = Machine.States.IsValidIndex(Buffered);
+	const UState* State = bEntering ? Machine.States[Buffered] : Machine.CurrentState;
+	if (!State || State->CPUHoldFrames <= 0 || Player->Enemy->CheckIsAttacking()) return INP_Neutral;
+	if ((bEntering ? 0 : Player->ActionTime) >= Player->CPUState.HoldFrames) return INP_Neutral;
+	if (State->InputConditionLists.IsEmpty() || State->InputConditionLists[0].InputConditions.Num() != 1) return INP_Neutral;
+	// Something on the way by now (ground that caught fire): stop.
+	for (const UBattleExtension* Extension : GameState->BattleExtensions)
+	{
+		if (Extension && Extension->GetCPUWeightOffset(Player, State) < 0) return INP_Neutral;
+	}
+	const TArray<FInputBitmask>& Sequence = State->InputConditionLists[0].InputConditions[0].Sequence;
+	return Sequence.Num() == 1 ? Sequence[0].InputFlag : static_cast<int32>(INP_Neutral);
 }
 
 void FNightSkyCPUBrain::ResetParams()
@@ -288,6 +316,11 @@ bool FNightSkyCPUBrain::SetInputs()
 		Player->StoredInputBuffer.InputBufferInternal[InputBufferSize - 1] |= INP_Left;
 	}
 	
+	// Madrone change: a walk lasts half to one and a half times its CPU Hold Frames, so they aren't all the same length.
+	if (const int32 Hold = TargetState->CPUHoldFrames; Hold > 0)
+	{
+		Player->CPUState.HoldFrames = GameState->BattleState.RandomManager.RandRange(Hold / 2, Hold * 3 / 2);
+	}
 	Player->CPUState.TargetStateIndex = -1;
 	return true;
 }
@@ -443,6 +476,11 @@ int32 FNightSkyCPUBrain::CheckBasicWeight(const UState* State) const
 
 	Weight += GameState->BattleState.RandomManager.RandRange(-50, 50);
 	if (State->StateType == EStateType::BackwardDash) Weight = ScaleBackdash(Weight); // Madrone change
+	// Madrone change: what the battle extensions know about this movement (ground on fire ahead).
+	for (const UBattleExtension* Extension : GameState->BattleExtensions)
+	{
+		if (Extension) Weight += Extension->GetCPUWeightOffset(Player, State);
+	}
 
 	return Weight;
 }

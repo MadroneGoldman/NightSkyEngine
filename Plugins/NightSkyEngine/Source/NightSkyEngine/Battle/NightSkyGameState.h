@@ -690,6 +690,9 @@ public:
 	 * bounds (WT battles: walls in the level). Must give the same result every time: it's part of the fight's state. */
 	virtual void ApplyStageWalls(FScreenData& Screen) const {}
 
+	/** Madrone change: CreateChecksum for game runners (shared overworld fights compare it between machines). */
+	int32 GetStateChecksum() { return CreateChecksum(); }
+
 protected:
 	int32 CreateChecksum();
 	FGGPONetworkStats GetNetworkStats() const;
@@ -796,6 +799,17 @@ public:
 	APlayerObject* GetMainPlayer(bool IsP1) const;
 	UFUNCTION(BlueprintCallable)
 	void CallBattleExtension(FGameplayTag Name);
+	/* Madrone change: every match init (InitCharacterSystems: a battle start, a VS rematch), before the first round init
+	 * and before the first rollback save. Plugins find-or-add their battle extensions here (ground fields) and reset them
+	 * in place, so the rollback layout never changes mid-session. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FNSEOnInitBattleSystems, ANightSkyGameState*);
+	static FNSEOnInitBattleSystems OnInitBattleSystems;
+	// Madrone change: the C++ hooks every battle extension gets (UBattleExtension::OnBattleFrame and the rest).
+	bool ExtensionsCanHitObject(ABattleObject* Attacker, ABattleObject* Target, bool bElemental) const;
+	void ExtensionsOnHitConnected(ABattleObject* Attacker, ABattleObject* Target) const;
+	void ExtensionsModifyLandingHit(ABattleObject* Attacker, ABattleObject* Target, FHitData& Data) const;
+	void ExtensionsOnElementContact(ABattleObject* Source, ABattleObject* Target, ESpecialHitAction Element) const;
+	void ExtensionsOnElementTouch(ABattleObject* Source, ABattleObject* Target, ESpecialHitAction Element) const;
 	UFUNCTION(BlueprintPure)
 	int32 GetGauge(bool IsP1, int32 GaugeIndex) const;
 	UFUNCTION(BlueprintCallable)
