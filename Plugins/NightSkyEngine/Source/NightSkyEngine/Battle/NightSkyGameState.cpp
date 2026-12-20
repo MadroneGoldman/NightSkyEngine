@@ -1432,6 +1432,7 @@ void ANightSkyGameState::HandleHitCollision() const
 	// Madrone change: free-move countdown. Nothing hits anything until "Fight" (push collision still runs).
 	if (IsFreeMoveCountdown())
 		return;
+	for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnBeforeHits(); // Madrone change
 	for (int i = 0; i < SortedObjects.Num(); i++)
 	{
 		if (i == BattleState.ActiveObjectCount)
@@ -2619,6 +2620,7 @@ void ANightSkyGameState::SetTeamCooldown(const bool IsP1, const int TeamIndex, c
 {
 	// Madrone change: the teammate's character extensions may change it
 	const TArray<APlayerObject*> Team = GetTeam(IsP1);
+	if (!BattleState.TeamData[IsP1 == 0].CooldownTimer.IsValidIndex(TeamIndex)) return; // Madrone change: an assist state on a fighter without a team crashed
 	BattleState.TeamData[IsP1 == 0].CooldownTimer[TeamIndex] = Team.IsValidIndex(TeamIndex) ? ModifyCooldownByExtensions(Team[TeamIndex], Cooldown) : Cooldown;
 }
 
@@ -2728,6 +2730,15 @@ bool ANightSkyGameState::ExtensionsCanHitObject(ABattleObject* Attacker, ABattle
 	for (UBattleExtension* Extension : BattleExtensions)
 	{
 		if (Extension && !Extension->CanHitObject(Attacker, Target, bElemental)) return false;
+	}
+	return true;
+}
+
+bool ANightSkyGameState::ExtensionsCanClash(const ABattleObject* One, const ABattleObject* Other) const
+{
+	for (UBattleExtension* Extension : BattleExtensions)
+	{
+		if (Extension && !Extension->CanClash(One, Other)) return false;
 	}
 	return true;
 }

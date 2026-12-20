@@ -118,6 +118,11 @@ enum EMiscFlags
 	 * Flag sets if object is currently parrying.
 	 */
 	MISC_Parrying = 0x400 UMETA(DisplayName = "Set Currently Parrying"),
+	/**
+	 * Madrone change: a small thing an element destroys (its Special Hurtbox says which). What touches it isn't stopped
+	 * and keeps its hit.
+	 */
+	MISC_FragileToElements = 0x800 UMETA(DisplayName = "Fragile To Elements"),
 };
 
 /**

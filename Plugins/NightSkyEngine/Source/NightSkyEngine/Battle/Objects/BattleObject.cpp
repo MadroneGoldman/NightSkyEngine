@@ -1001,6 +1001,19 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 	}
 }
 
+// Madrone change
+void ABattleObject::DestroyByElement(ABattleObject* Source)
+{
+	if (!Source || MiscFlags & MISC_DeactivateOnNextUpdate) return;
+	const FHitData Data = Source->InitHitDataByAttackLevel(false);
+	ReceivedHitCommon = Source->HitCommon;
+	ReceivedHit = Data;
+	TriggerEvent(EVT_HitOrBlock, StateMachine_Primary);
+	CreateCommonParticle(HitCommon.HitVFXOverride.IsValid() ? HitCommon.HitVFXOverride : FGameplayTag(Particle_Hit_Clash), POS_Self);
+	AttackFlags &= ~ATK_HitActive;
+	DeactivateObject();
+}
+
 void ABattleObject::HandleCustomCollision_PreHit(ABattleObject* OtherObj)
 {
 	if (!(AttackFlags & ATK_CustomCollision)){return;}
@@ -1027,7 +1040,8 @@ void ABattleObject::HandleCustomCollision_PreHit(ABattleObject* OtherObj)
 			if ((bEnvironment || OtherObj->bEnvironment) && NormalHit.SpecialHitAction != HACTS_None)
 			{
 				if (!GameState->ExtensionsCanHitObject(this, OtherObj, true)) return;
-				if (!OtherObj->bEnvironment)
+				if (OtherObj->MiscFlags & MISC_FragileToElements) OtherObj->DestroyByElement(this);
+				else if (!OtherObj->bEnvironment)
 				{
 					const FHitData Data = InitHitDataByAttackLevel(false);
 					OtherObj->ReceivedHitCommon = HitCommon;
@@ -1035,6 +1049,12 @@ void ABattleObject::HandleCustomCollision_PreHit(ABattleObject* OtherObj)
 					OtherObj->TriggerEvent(EVT_HitOrBlock, StateMachine_Primary);
 				}
 				GameState->ExtensionsOnElementContact(this, OtherObj, NormalHit.SpecialHitAction);
+				return;
+			}
+			// Madrone change: something too small to stop an element (Nick's spitball in a fire): it alone gets the hit.
+			if (OtherObj->MiscFlags & MISC_FragileToElements)
+			{
+				OtherObj->DestroyByElement(this);
 				return;
 			}
 			//TODO:: clean up some of the repeated code in these
@@ -1609,7 +1629,8 @@ void ABattleObject::HandleClashCollision(ABattleObject* OtherObj)
 		PlayerIndex
 		&& OtherObj->AttackFlags & ATK_IsAttacking && OtherObj->AttackFlags & ATK_HitActive)
 	{
-		if (CheckBoxOverlap(OtherObj, BOX_Hit, FGameplayTag::EmptyTag, BOX_Hit, FGameplayTag::EmptyTag))
+		if (CheckBoxOverlap(OtherObj, BOX_Hit, FGameplayTag::EmptyTag, BOX_Hit, FGameplayTag::EmptyTag)
+			&& GameState->ExtensionsCanClash(this, OtherObj)) // Madrone change: a projectile that took on the other's element
 		{
 			if (IsPlayer && OtherObj->IsPlayer)
 			{
@@ -2641,10 +2662,9 @@ void ABattleObject::ResetObject()
 		Handler = FEventHandler();
 	ColPosX = 0;
 	ColPosY = 0;
-	for (auto& Box : Boxes)
-	{
-		Box = FCollisionBox();
-	}
+	// Madrone change: emptied. Blank boxes were left in the list, and a blank box is a zero-size hurtbox: a reused object
+	// could be hit at its origin until its first cel, and only in a rollback's re-run.
+	Boxes.Empty();
 	LabelName = FGameplayTag();
 	GotoLabelActive = false;
 	ObjectStateName = FGameplayTag();

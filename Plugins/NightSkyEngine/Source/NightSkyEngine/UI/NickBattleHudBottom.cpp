@@ -113,8 +113,11 @@ void UNickBattleHudBottom::RefreshFighterElements(const bool bForce)
 		TArray<TObjectPtr<UNSEFighterHudElement>>& Elements = Side == 0 ? Elements0 : Elements1;
 		Row->ClearChildren();
 		Elements.Reset();
-		if (!IsValid(Main) || !Main->CharaData) continue;
-		for (const TSubclassOf<UNSEFighterHudElement>& Class : Main->CharaData->BattleHudElements)
+		if (!IsValid(Main)) continue;
+		TArray<TSubclassOf<UNSEFighterHudElement>> Classes;
+		if (Main->CharaData) Classes = Main->CharaData->BattleHudElements;
+		Classes.Append(Main->ExtraHudElements);
+		for (const TSubclassOf<UNSEFighterHudElement>& Class : Classes)
 		{
 			if (!Class) continue;
 			UNSEFighterHudElement* Element = CreateWidget<UNSEFighterHudElement>(this, Class);

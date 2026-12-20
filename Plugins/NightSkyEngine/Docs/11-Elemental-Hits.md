@@ -29,6 +29,12 @@ Then (the same for player/player, object/object and player/object pairs):
    NormalHit with unset values filled from its level, element included).
 3. `EVT_HitOrBlock` on both, `Particle_Hit_Clash` at the overlap, `Sound_Hit_Clash`.
 
+**Fragile things (Madrone change).** If `Other` has `MISC_FragileToElements`, only it gets the hit: `DestroyByElement` gives it the hit data,
+`EVT_HitOrBlock` and its own hit particle, then deactivates it. `this` isn't frozen or spent.
+
+**Extension hooks (Madrone change).** `UBattleExtension::OnBeforeHits` runs at the top of `HandleHitCollision`, with this frame's boxes final: WitchTools
+changes projectiles' elements there. `CanClash` returning false lets two projectiles (or fighters) pass through each other instead of clashing.
+
 The reacting Blueprint reads `ReceivedHit.SpecialHitAction` in its `EVT_HitOrBlock` handler. `this`'s own `ReceivedHit`
 isn't written, so a handler that also runs for its own hits landing must not trust a stale value. Clear it after reading,
 as WitchTools' battle props do.

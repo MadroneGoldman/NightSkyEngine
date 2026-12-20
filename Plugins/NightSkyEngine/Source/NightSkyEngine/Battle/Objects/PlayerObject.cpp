@@ -3700,10 +3700,9 @@ void APlayerObject::RoundInit(bool ResetHealth)
 	DamageColor2 = FLinearColor(1, 1, 1, 1);
 	bRender = true;
 	ObjectsToIgnoreHitsFrom.Empty();
-	for (auto& Box : Boxes)
-	{
-		Box = FCollisionBox();
-	}
+	// Madrone change: emptied. Blank boxes were left in the list, and a blank box is a zero-size hurtbox: a reused object
+	// could be hit at its origin until its first cel, and only in a rollback's re-run.
+	Boxes.Empty();
 	PlayerReg1 = 0;
 	PlayerReg2 = 0;
 	PlayerReg3 = 0;

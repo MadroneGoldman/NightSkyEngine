@@ -1119,6 +1119,9 @@ public:
 	void HandleHitCollision(ABattleObject* AttackedObj);
 	//initializes hit data by attack level
 	FHitData InitHitDataByAttackLevel(bool IsCounter);
+	/** Madrone change: ends a MISC_FragileToElements object that Source's element touched: HitOrBlock event, its own hit
+	 * effect (Hit VFX Override), gone. */
+	void DestroyByElement(ABattleObject* Source);
 	//handles object clashes
 	void HandleClashCollision(ABattleObject* OtherObj);
 	//handles flip

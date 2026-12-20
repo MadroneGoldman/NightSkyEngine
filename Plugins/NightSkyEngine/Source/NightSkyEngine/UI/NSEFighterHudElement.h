@@ -84,6 +84,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Stocks")
 	TSoftObjectPtr<UTexture2D> EmptyIcon;
 
+	/** Multiplies the full icon (a white icon takes the colour). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Stocks")
+	FLinearColor FullTint = FLinearColor::White;
+
+	/** The same for the empty icon. With no Empty Icon the full one is drawn in this colour. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Stocks")
+	FLinearColor EmptyTint = FLinearColor::White;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Stocks", meta=(ClampMin="1"))
 	int32 MaxSlots = 5;
 
@@ -102,7 +110,7 @@ public:
 
 	/** The current stock count. */
 	UFUNCTION(BlueprintPure, Category="Stocks")
-	int32 GetStockCount() const;
+	virtual int32 GetStockCount() const;
 
 protected:
 	virtual void NativeOnInitialized() override;

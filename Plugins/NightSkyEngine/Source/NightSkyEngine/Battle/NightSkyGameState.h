@@ -808,6 +808,7 @@ public:
 	bool ExtensionsCanHitObject(ABattleObject* Attacker, ABattleObject* Target, bool bElemental) const;
 	void ExtensionsOnHitConnected(ABattleObject* Attacker, ABattleObject* Target) const;
 	void ExtensionsModifyLandingHit(ABattleObject* Attacker, ABattleObject* Target, FHitData& Data) const;
+	bool ExtensionsCanClash(const ABattleObject* One, const ABattleObject* Other) const;
 	void ExtensionsOnElementContact(ABattleObject* Source, ABattleObject* Target, ESpecialHitAction Element) const;
 	void ExtensionsOnElementTouch(ABattleObject* Source, ABattleObject* Target, ESpecialHitAction Element) const;
 	UFUNCTION(BlueprintPure)

@@ -29,8 +29,8 @@ class NIGHTSKYENGINE_API ABaroqueAfterimage : public AActor
 public:
 	ABaroqueAfterimage();
 
-	/** Copies Source's pose now. Life in seconds. False if there was nothing to copy (the actor destroys itself). */
-	bool Init(const APlayerObject* Source, UMaterialInterface* Material, const FLinearColor& Color, float Opacity, float Life);
+	/** Copies Source's pose now (a fighter, or any actor with skeletal meshes). Life in seconds. False if there was nothing to copy (the actor destroys itself). */
+	bool Init(const AActor* Source, UMaterialInterface* Material, const FLinearColor& Color, float Opacity, float Life);
 
 	virtual void Tick(float DeltaSeconds) override;
 

@@ -73,8 +73,13 @@ void UNSEStockHudElement::InitElement(APlayerObject* InFighter, const bool bInIs
 	const UNSEStockHudElement* Defaults = GetClass()->GetDefaultObject<UNSEStockHudElement>();
 	if (FullIcon.IsNull() && Defaults) FullIcon = Defaults->FullIcon;
 	if (EmptyIcon.IsNull() && Defaults) EmptyIcon = Defaults->EmptyIcon;
+	if (Defaults)
+	{
+		FullTint = Defaults->FullTint;
+		EmptyTint = Defaults->EmptyTint;
+	}
 	LoadedFull = FullIcon.LoadSynchronous();
-	LoadedEmpty = EmptyIcon.LoadSynchronous();
+	LoadedEmpty = EmptyIcon.IsNull() ? LoadedFull.Get() : EmptyIcon.LoadSynchronous();
 	HighestCount = 0;
 	ShownSlots = -1;
 	ShownCount = -1;
@@ -151,7 +156,7 @@ void UNSEStockHudElement::UpdateElement()
 			Brush.ImageSize = FVector2D(IconSize, IconSize);
 			Brush.DrawAs = Texture ? ESlateBrushDrawType::Image : ESlateBrushDrawType::NoDrawType;
 			Icons[i]->SetBrush(Brush);
-			Icons[i]->SetBrushColor(FLinearColor::White);
+			Icons[i]->SetBrushColor(FromOuterEdge < Count ? FullTint : EmptyTint);
 		}
 		if (CountText)
 		{

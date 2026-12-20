@@ -546,6 +546,11 @@ public:
 	UPROPERTY(Transient, BlueprintReadWrite, Category="HUD")
 	TObjectPtr<class UPrimaryCharaData> CharaData;
 
+	/** Madrone change: HUD elements above the super meter on top of the character data's Battle Hud Elements, e.g. an
+	 * equipped item's stocks. Set before the match starts. Presentation only, not rollback state. */
+	UPROPERTY(Transient, BlueprintReadWrite, Category="HUD")
+	TArray<TSubclassOf<class UNSEFighterHudElement>> ExtraHudElements;
+
 	/** Madrone change: unique battle systems for this fighter Blueprint, on top of its CHR_ asset's Character
 	 * Extensions (for fighters spawned without character data). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Character Systems")

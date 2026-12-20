@@ -63,7 +63,7 @@ ABaroqueAfterimage::ABaroqueAfterimage()
 	SetActorEnableCollision(false);
 }
 
-bool ABaroqueAfterimage::Init(const APlayerObject* Source, UMaterialInterface* InMaterial, const FLinearColor& Color,
+bool ABaroqueAfterimage::Init(const AActor* Source, UMaterialInterface* InMaterial, const FLinearColor& Color,
                               const float Opacity, const float Life)
 {
 	if (!IsValid(Source) || !InMaterial)

@@ -52,6 +52,12 @@ public:
 	 * (ABattleObject::bEnvironment). bElemental: the Special Hitbox / Special Hurtbox test (else the normal hit). False
 	 * skips the pair this frame. Asked every frame for every such pair, before boxes are tested: no side effects. */
 	virtual bool CanHitObject(ABattleObject* Attacker, ABattleObject* Target, bool bElemental) { return true; }
+	/** After everyone moved, before this frame's hits are tested (super freezes too): boxes and positions are final.
+	 * Projectiles take on elements here (WitchTools, Docs/ElementalHits.md). */
+	virtual void OnBeforeHits() {}
+	/** Asked when the hit boxes of two projectiles (or two fighters) of different sides may clash. False: they pass
+	 * through each other. No side effects. */
+	virtual bool CanClash(const ABattleObject* One, const ABattleObject* Other) { return true; }
 	/** A normal hit's boxes overlapped (before parry, armor, block or the hit itself is decided). */
 	virtual void OnHitConnected(ABattleObject* Attacker, ABattleObject* Target) {}
 	/** The hit data of a landing hit, as it's made (InitHitDataByAttackLevel, Attacker->AttackTarget set): change it here
