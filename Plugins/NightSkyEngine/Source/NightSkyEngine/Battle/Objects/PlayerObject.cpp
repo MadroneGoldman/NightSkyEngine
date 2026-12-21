@@ -38,6 +38,8 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(Subroutine_Cmn_OnBlock, "Subroutine.Cmn.OnBlock",
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Subroutine_Cmn_OnHit, "Subroutine.Cmn.OnHit", "Common On Hit");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Subroutine_Cmn_OnCounterHit, "Subroutine.Cmn.OnCounterHit", "Common On Counter Hit");
 
+FOnNightSkyDamageTaken APlayerObject::OnDamageTaken; // Madrone change
+
 APlayerObject::APlayerObject()
 {
 	PrimaryStateMachine.Parent = this;
@@ -1025,6 +1027,7 @@ void APlayerObject::HandleHitAction(EHitAction HACT)
 		FinalDamage = FinalDamage * OtgProration / 100;
 
 	CurrentHealth -= FinalDamage;
+	if (FinalDamage > 0 && !GameState->IsResimulating()) OnDamageTaken.Broadcast(this, AttackOwner, FinalDamage); // Madrone change
 	
 	//Nick change
 	if (PlayerFlags & PLF_ReceivedCounterHit)

@@ -115,6 +115,10 @@ UE_DECLARE_GAMEPLAY_TAG_EXTERN(Subroutine_Cmn_OnBlock);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(Subroutine_Cmn_OnHit);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(Subroutine_Cmn_OnCounterHit);
 
+/** Madrone change: a hit took health from a fighter: victim, attacker (may be null), the damage after proration and the
+ * combo rate. Throws too. Never during rollback resimulation, so it is safe for visuals only. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnNightSkyDamageTaken, class APlayerObject* /*Victim*/, ABattleObject* /*Attacker*/, int32 /*Damage*/);
+
 /**
  * 
  */
@@ -125,6 +129,9 @@ class NIGHTSKYENGINE_API APlayerObject : public ABattleObject
 
 public:
 	APlayerObject();
+
+	/** Madrone change: see FOnNightSkyDamageTaken (WitchToolsBattle shows damage numbers with it). */
+	static FOnNightSkyDamageTaken OnDamageTaken;
 
 	//Starting from this until PlayerSyncEnd, everything is saved/loaded for rollback.
 	uint32 PlayerSync;
