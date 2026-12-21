@@ -70,7 +70,17 @@ public:
 	/** An elemental Special Hitbox overlapped another object's normal Hurtbox (wind pushing a fighter or a prop, every
 	 * frame it overlaps: keep your own lock). No filters: check invulnerability, throws and the element yourself. */
 	virtual void OnElementTouch(ABattleObject* Source, ABattleObject* Target, ESpecialHitAction Element) {}
+	/** Original was sent back (ABattleObject::ReflectProjectile) as Reflected, which has Reflected->ReflectElement to take on
+	 * (bReplaced: it's another projectile, not a copy). Original is still active: it goes right after. */
+	virtual void OnProjectileReflected(ABattleObject* Original, ABattleObject* Reflected, bool bReplaced) {}
+	/** Carrier (ABattleObject::bBulletCarrier) just hit Reflector with a bullet that Reflector sends back. True: done. */
+	virtual bool ReflectBullet(ABattleObject* Carrier, APlayerObject* Reflector, const FProjectileReflect& Settings) { return false; }
+	/** With collision boxes shown, on drawn frames: draw your own. */
+	virtual void OnCollisionView() {}
 	/** The CPU weighs a movement or waiting state for Player (walks, dashes, jumps, stand, crouch; not attacks): what to
 	 * add to its weight (weights run about 0 to 200). Burning ground ahead makes walking forward a bad idea. */
 	virtual int32 GetCPUWeightOffset(const APlayerObject* Player, const UState* State) const { return 0; }
+	/** Madrone change: something of yours is about to hit Player (not the enemy's own move, which the CPU sees by itself):
+	 * the CPU defends as against an attack. */
+	virtual bool IsCPUThreatened(const APlayerObject* Player) const { return false; }
 };

@@ -2097,6 +2097,38 @@ void APlayerObject::UpdateParryInput()
 	      bAir ? ParryAirCooldown : ParryGroundCooldown);
 }
 
+// Madrone change: sending projectiles back. Docs: WitchTools Docs/Parry.md, "Reflecting projectiles".
+void APlayerObject::SetReflecting(const bool bOn, const FProjectileReflect Settings, const bool bBody, const bool bAttacks)
+{
+	bReflectBody = bOn && bBody;
+	bReflectAttacks = bOn && bAttacks;
+	ActiveReflect = Settings;
+}
+
+bool APlayerObject::TryReflect(ABattleObject* Attacker, const FProjectileReflect& Settings, const int32 HoldFrames)
+{
+	if (!Attacker || Attacker->IsPlayer || !GameState) return false;
+	// A swarm's bullet: the extension that runs it sends that one bullet back.
+	if (Attacker->bBulletCarrier)
+	{
+		if (!GameState->ExtensionsReflectBullet(Attacker, this, Settings)) return false;
+		ReflectCount++;
+		return true;
+	}
+	UState* State = Attacker->ObjectState;
+	if (!State || !State->bReflectable) return false;
+	State->Parent = Attacker; // the state may be shared with other objects since a rollback load
+	if (State->GetProjectileHitsLeft() > 1)
+	{
+		State->UseProjectileHit();
+		Attacker->AttackFlags &= ~ATK_HitActive; // until its state turns its hit on again: one hit per contact
+		return true;
+	}
+	if (!ReflectProjectile(Attacker, this, Settings, HoldFrames)) return false;
+	ReflectCount++;
+	return true;
+}
+
 bool APlayerObject::TryThirdStrikeParry(ABattleObject* Attacker)
 {
 	if (!bThirdStrikeParry || !Attacker || !GameState) return false;
@@ -2155,22 +2187,30 @@ bool APlayerObject::TryThirdStrikeParry(ABattleObject* Attacker)
 	{
 		Bonus = Hit.AttackLevel <= 1 ? ParryLightBonus : Hit.AttackLevel == 2 ? ParryMediumBonus : ParryHeavyBonus;
 	}
-	Hitstop = ParryFreeze;
-	Attacker->Hitstop = ParryFreeze + Bonus;
+	// One of a swarm of bullets: a short freeze, or a stream of them would hold the parrier still.
+	const bool bBullet = Attacker->bBulletCarrier;
+	const int32 Freeze = bBullet ? ParryBulletFreeze : ParryFreeze;
+	Hitstop = Freeze;
+	Attacker->Hitstop = Freeze + Bonus;
 	StunTime = 0;
 	PlayerFlags &= ~PLF_IsStunned;
 	if (bRed) JumpToStatePrimary(Stance == ACT_Crouching ? State_Universal_Crouch : State_Universal_Stand);
 	// One parry per tap; any hit right after this one's freeze is parried too.
-	ParryForwardAge = INT_MAX;
-	ParryDownAge = INT_MAX;
+	// A bullet leaves the tap's window open for the others in it, and gives no free parries after it.
+	if (!bBullet)
+	{
+		ParryForwardAge = INT_MAX;
+		ParryDownAge = INT_MAX;
+		ParryAutoTimer = ParryFreeze + ParryAutoFrames;
+	}
 	ParryCooldown = 0;
-	ParryAutoTimer = ParryFreeze + ParryAutoFrames;
 	ParryCount++;
 	AddColor = FLinearColor(0.15f, 0.35f, 0.9f, 1);
 	AddFadeSpeed = 0.06f;
 	Attacker->CreateGuardParticle(Particle_Parry, this);
 	PlayCommonSound(Sound_Parry);
 	Attacker->TriggerEvent(EVT_Parried, StateMachine_Primary);
+	if (bParryReflects) TryReflect(Attacker, ParryReflect, Freeze); // Madrone change
 	return true;
 }
 
@@ -3424,6 +3464,8 @@ void APlayerObject::OnStateChange()
 	// Madrone change: every primary state change decides whether the new move counts as a simple input
 	bSimpleInput = bEnteringSimpleInput;
 	StateEntryCount++; // Madrone change: ground trails
+	bReflectBody = false; // Madrone change: Set Reflecting lasts one state
+	bReflectAttacks = false;
 	if (!GameState) return;
 
 	CallSubroutine(Subroutine_Cmn_OnStateChange);

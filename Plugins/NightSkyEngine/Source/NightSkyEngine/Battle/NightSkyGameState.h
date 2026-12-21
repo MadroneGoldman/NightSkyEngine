@@ -727,7 +727,7 @@ public:
 	void StartSuperFreeze(int32 Duration, int32 SelfDuration, ABattleObject* CallingObject);
 	void ScreenPosToWorldPos(int32 X, int32 Y, int32& OutX, int32& OutY) const;
 	void WorldPosToScreenPos(int32 X, int32 Y, int32& OutX, int32& OutY) const;
-	ABattleObject* AddBattleObject(const UState* InState, int PosX, int PosY, EObjDir Dir, int32 ObjectStateIndex, bool bIsCommonState, APlayerObject* Parent, bool bIsNeutral = false) const;
+	ABattleObject* AddBattleObject(const UState* InState, int PosX, int PosY, EObjDir Dir, int32 ObjectStateIndex, bool bIsCommonState, APlayerObject* Parent, bool bIsNeutral = false, APlayerObject* SourcePlayer = nullptr) const;
 	void SetDrawPriorityFront(ABattleObject* InObject) const;
 	void SetDrawPriorityBack(ABattleObject* InObject) const;
 	APlayerObject* SwitchMainPlayer(APlayerObject* InPlayer, int TeamIndex, bool bForce = false, bool bEvenOnScreen = false);
@@ -809,6 +809,8 @@ public:
 	void ExtensionsOnHitConnected(ABattleObject* Attacker, ABattleObject* Target) const;
 	void ExtensionsModifyLandingHit(ABattleObject* Attacker, ABattleObject* Target, FHitData& Data) const;
 	bool ExtensionsCanClash(const ABattleObject* One, const ABattleObject* Other) const;
+	void ExtensionsOnProjectileReflected(ABattleObject* Original, ABattleObject* Reflected, bool bReplaced) const;
+	bool ExtensionsReflectBullet(ABattleObject* Carrier, APlayerObject* Reflector, const FProjectileReflect& Settings) const;
 	void ExtensionsOnElementContact(ABattleObject* Source, ABattleObject* Target, ESpecialHitAction Element) const;
 	void ExtensionsOnElementTouch(ABattleObject* Source, ABattleObject* Target, ESpecialHitAction Element) const;
 	UFUNCTION(BlueprintPure)

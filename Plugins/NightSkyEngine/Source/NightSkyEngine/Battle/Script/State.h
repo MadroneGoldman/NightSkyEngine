@@ -542,6 +542,22 @@ public:
 	virtual void OnRollbackLoaded() {}
 
 	/**
+	 * Madrone change: for a projectile (object state): a parry or a move that reflects can send it back (WitchTools
+	 * Docs/Parry.md). It needs its speed in ObjectReg1, read in Init, and its hits left in ObjectReg2, as the shared fireballs
+	 * have; one that counts its hits another way overrides the two functions below.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Projectile")
+	bool bReflectable = false;
+
+	/** Madrone change: how many hits this projectile has left, the one landing now included. Only the last is reflected. */
+	UFUNCTION(BlueprintNativeEvent, Category = "Projectile")
+	int32 GetProjectileHitsLeft() const;
+
+	/** Madrone change: a parried hit that wasn't the last uses up one hit. */
+	UFUNCTION(BlueprintNativeEvent, Category = "Projectile")
+	void UseProjectileHit();
+
+	/**
 	 * Called every frame to update the state.
 	 */
 	UFUNCTION(BlueprintNativeEvent)

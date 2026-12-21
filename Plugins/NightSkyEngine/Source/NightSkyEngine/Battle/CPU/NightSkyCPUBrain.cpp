@@ -79,12 +79,18 @@ void FNightSkyCPUBrain::Update()
 	
 	bool bDefendOnly = false;
 	
-	if (Player->Enemy->CheckIsAttacking()
+	// Madrone change: or something an extension runs is about to hit (bullets, which outlive and outrange the move).
+	bool bThreatened = false;
+	for (const UBattleExtension* Extension : GameState->BattleExtensions)
+	{
+		bThreatened |= Extension && Extension->IsCPUThreatened(Player);
+	}
+	if ((bThreatened || (Player->Enemy->CheckIsAttacking()
 		&& Player->Enemy->CheckEnemyInRange(
 			Player->Enemy->PrimaryStateMachine.CurrentState->CPUData.AttackXBeginRange, 
 			Player->Enemy->PrimaryStateMachine.CurrentState->CPUData.AttackXEndRange,
 			Player->Enemy->PrimaryStateMachine.CurrentState->CPUData.AttackYBeginRange, 
-			Player->Enemy->PrimaryStateMachine.CurrentState->CPUData.AttackYEndRange)
+			Player->Enemy->PrimaryStateMachine.CurrentState->CPUData.AttackYEndRange)))
 		&& Player->CPUState.WaitCount <= Player->CPUState.WaitLimit)
 	{
 		bDefendOnly = true;

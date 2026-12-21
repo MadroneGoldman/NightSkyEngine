@@ -238,6 +238,28 @@ enum ESpecialHitAction
 	HACTS_Wind UMETA(DisplayName="Wind"),
 };
 
+/** Madrone change: how a projectile is sent back (a parry, or any move: Set Reflecting, Reflect Projectile). Docs: WitchTools
+ * Docs/Parry.md, "Reflecting projectiles". Plain data: it lies inside the rolled-back blocks. */
+USTRUCT(BlueprintType)
+struct FProjectileReflect
+{
+	GENERATED_BODY()
+
+	/** An element the reflected projectile has from then on. None: it keeps the one it had. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reflect")
+	TEnumAsByte<ESpecialHitAction> Element = HACTS_None;
+
+	/** Empty: a copy of the projectile flies back. Set: this object state of the reflecting character is fired instead. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reflect")
+	FGameplayTag ReplacementState;
+
+	/** Percent of the projectile's own speed (its ObjectReg1) and damage. They add up when it's reflected again. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reflect", meta = (ClampMin = "1"))
+	int32 SpeedPercent = 100;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reflect", meta = (ClampMin = "0"))
+	int32 DamagePercent = 100;
+};
+
 // Used with the Floating Crumple hit action.
 UENUM(BlueprintType)
 enum EFloatingCrumpleType
@@ -1038,6 +1060,19 @@ public:
 	int32 GroundGrip = 100;
 	// Madrone change: PosX at the start of the last move, for GroundGrip (MIN_int32: none yet).
 	int32 GripLastPosX = MIN_int32;
+	/* Madrone change: whose character data (cels, particles, sounds, object states, subroutines) this object uses, when it isn't
+	 * its owner's: a reflected projectile belongs to the reflector but is still the other character's. Null: Player. */
+	UPROPERTY(BlueprintReadOnly)
+	APlayerObject* SourcePlayer = nullptr;
+	/* Madrone change: this projectile was sent back (ReflectProjectile), its damage in percent, and the element it was given. */
+	UPROPERTY(BlueprintReadOnly)
+	bool bReflected = false;
+	int32 ReflectDamagePercent = 100;
+	TEnumAsByte<ESpecialHitAction> ReflectElement = HACTS_None;
+	/* Madrone change: stands for a swarm of small bullets (WitchTools Docs/Bullets.md): a battle extension puts it where one of
+	 * them hits. A parry of it freezes only for Parry Bullet Freeze. */
+	UPROPERTY(BlueprintReadOnly)
+	bool bBulletCarrier = false;
 
 	// Anything past here isn't saved or loaded for rollback, unless it has the SaveGame tag.
 	uint32 ObjSyncEnd = 0;
@@ -1122,6 +1157,17 @@ public:
 	/** Madrone change: ends a MISC_FragileToElements object that Source's element touched: HitOrBlock event, its own hit
 	 * effect (Hit VFX Override), gone. */
 	void DestroyByElement(ABattleObject* Source);
+
+	/** Madrone change: whose character data this object uses (SourcePlayer, else Player). */
+	APlayerObject* GetDataPlayer() const { return SourcePlayer ? SourcePlayer : Player; }
+
+	/**
+	 * Madrone change: sends Projectile back from Reflector, whatever hits it has left: it's gone, and a copy of it (or Settings'
+	 * Replacement State) with one hit left flies from Reflector toward its opponent after HoldFrames. Returns the new
+	 * projectile (null: not one that can be reflected; its state's Reflectable). Rollback-safe.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Reflect")
+	static ABattleObject* ReflectProjectile(ABattleObject* Projectile, APlayerObject* Reflector, FProjectileReflect Settings, int32 HoldFrames = 0);
 	//handles object clashes
 	void HandleClashCollision(ABattleObject* OtherObj);
 	//handles flip

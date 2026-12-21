@@ -1704,6 +1704,7 @@ void ANightSkyGameState::CollisionView() const
 		{
 			SortedObjects[i]->CollisionView();
 		}
+		for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnCollisionView(); // Madrone change
 	}
 }
 
@@ -1906,7 +1907,8 @@ ABattleObject* ANightSkyGameState::AddBattleObject(
 	int32 ObjectStateIndex,
 	bool bIsCommonState,
 	APlayerObject* Parent,
-	bool bIsNeutral) const
+	bool bIsNeutral,
+	APlayerObject* SourcePlayer) const
 {
 	for (int i = 0; i < MaxBattleObjects; i++)
 	{
@@ -1918,6 +1920,7 @@ ABattleObject* ANightSkyGameState::AddBattleObject(
 			Objects[i]->IsActive = true;
 			Objects[i]->Direction = Dir;
 			Objects[i]->Player = Parent;
+			Objects[i]->SourcePlayer = SourcePlayer; // Madrone change: before Init, which looks up particles and sounds
 			Objects[i]->PosX = PosX;
 			Objects[i]->PosY = PosY;
 			Objects[i]->ObjectStateIndex = ObjectStateIndex;
@@ -2741,6 +2744,20 @@ bool ANightSkyGameState::ExtensionsCanClash(const ABattleObject* One, const ABat
 		if (Extension && !Extension->CanClash(One, Other)) return false;
 	}
 	return true;
+}
+
+void ANightSkyGameState::ExtensionsOnProjectileReflected(ABattleObject* Original, ABattleObject* Reflected, const bool bReplaced) const
+{
+	for (UBattleExtension* Extension : BattleExtensions) if (Extension) Extension->OnProjectileReflected(Original, Reflected, bReplaced);
+}
+
+bool ANightSkyGameState::ExtensionsReflectBullet(ABattleObject* Carrier, APlayerObject* Reflector, const FProjectileReflect& Settings) const
+{
+	for (UBattleExtension* Extension : BattleExtensions)
+	{
+		if (Extension && Extension->ReflectBullet(Carrier, Reflector, Settings)) return true;
+	}
+	return false;
 }
 
 void ANightSkyGameState::ExtensionsOnHitConnected(ABattleObject* Attacker, ABattleObject* Target) const

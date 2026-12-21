@@ -398,6 +398,13 @@ protected:
 	bool bParryDownHeldLastFrame = false;
 	int32 ParryCooldown = 0;
 	int32 ParryAutoTimer = 0;
+	// Madrone change: this move sends projectiles back (SetReflecting): the ones that hit its body, and the ones its hit
+	// boxes meet. Off again at the next state change.
+public:
+	bool bReflectBody = false;
+	bool bReflectAttacks = false;
+	FProjectileReflect ActiveReflect;
+protected:
 	// Madrone change: Baroque Cancel. The kind picked when it was pressed, and slowdown (half speed) from an opponent's.
 	EBaroqueCancelType BaroqueCancelType = EBaroqueCancelType::Blue;
 	int32 SlowdownTimer = 0;
@@ -506,6 +513,31 @@ public:
 	/** When a CPU controls this fighter: percent of parryable hits it parries at CPU Difficulty 100 (scaled down). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Parry", meta=(ClampMin="0", ClampMax="100"))
 	int32 CPUParryChance = 30;
+
+	/** A parried projectile on its last hit is sent back, as Parry Reflect says (needs its state's Reflectable). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Parry")
+	bool bParryReflects = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Parry", meta=(EditCondition="bParryReflects"))
+	FProjectileReflect ParryReflect;
+	/** Parrying one of a swarm of bullets (WitchTools Docs/Bullets.md) freezes this long, and one tap parries every bullet
+	 * that arrives inside its window. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Parry", meta=(ClampMin="0"))
+	int32 ParryBulletFreeze = 3;
+
+	/**
+	 * Madrone change: for a move: until its state ends (or On is false), projectiles are sent back as Settings says. Body: the ones
+	 * that would hit this fighter. Attacks: the ones its active hit boxes meet. Projectiles with more than one hit left lose a hit.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Reflect")
+	void SetReflecting(bool bOn, FProjectileReflect Settings, bool bBody = true, bool bAttacks = true);
+
+	/** Madrone change: Attacker's projectile meets something that reflects: its last hit flies back, an earlier one is used up.
+	 * False: not a projectile that can be reflected, nothing happened. */
+	bool TryReflect(ABattleObject* Attacker, const FProjectileReflect& Settings, int32 HoldFrames);
+
+	/** Madrone change: projectiles sent back this match (tests). */
+	UPROPERTY(BlueprintReadOnly, Category="Parry")
+	int32 ReflectCount = 0;
 
 	/** Madrone change: parries this match (tests). */
 	UPROPERTY(BlueprintReadOnly, Category="Parry")

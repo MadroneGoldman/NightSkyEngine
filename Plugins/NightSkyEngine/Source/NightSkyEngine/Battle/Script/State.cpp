@@ -29,6 +29,17 @@ void UState::CallExec()
 	Exec();
 }
 
+// Madrone change: the shared projectiles' convention (ObjectReg2, 0 when never set: one hit).
+int32 UState::GetProjectileHitsLeft_Implementation() const
+{
+	return Parent ? FMath::Max(1, Parent->ObjectReg2) : 1;
+}
+
+void UState::UseProjectileHit_Implementation()
+{
+	if (Parent) Parent->ObjectReg2--;
+}
+
 bool UState::CanEnterState_Implementation()
 {
 	return true;

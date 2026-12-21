@@ -15,7 +15,9 @@ class NIGHTSKYENGINE_API USerializableObj : public UObject
 	GENERATED_BODY()
 	
 public:
-	void SaveForRollback(TArray<uint8>& Data);
-	int64 LoadForRollback(const TArrayView<const uint8>& InBytes);
+	// Madrone change: virtual, for state that's saved faster than property by property (WitchTools' bullets). Append to
+	// Data; return how many bytes of InBytes were read.
+	virtual void SaveForRollback(TArray<uint8>& Data);
+	virtual int64 LoadForRollback(const TArrayView<const uint8>& InBytes);
 	void ResetToCDO();
 };

@@ -726,6 +726,8 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 			AttackTarget = AttackedPlayer;
 			GameState->ExtensionsOnHitConnected(this, AttackedPlayer); // Madrone change
 
+			// Madrone change: a move that sends projectiles back with its body (Set Reflecting).
+			if (!bEnvironment && AttackedPlayer->bReflectBody && AttackedPlayer->TryReflect(this, AttackedPlayer->ActiveReflect, 0)) return;
 			// Madrone change: environment hits (burning ground) are never parried.
 			if (!bEnvironment && AttackedPlayer->MiscFlags & MISC_Parrying)
 			{
@@ -782,6 +784,7 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 
 				int32 ChipDamage = NormalHit.Damage * HitCommon.ChipDamagePercent / 100;
 				if (bSimpleInput) ChipDamage = UNightSkyBattleRules::ScaleSimpleInputDamage(ChipDamage); // Madrone change
+				ChipDamage = static_cast<int32>(static_cast<int64>(ChipDamage) * ReflectDamagePercent / 100); // Madrone change
 				if (bJustDefend || bEnvironment) ChipDamage = 0; // Madrone change
 				AttackedPlayer->CurrentHealth -= ChipDamage;
 				if (bJustDefend) AttackedPlayer->ApplyJustDefend(); // Madrone change
@@ -840,6 +843,7 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 							int32 ChipDamage = NormalHit.Damage * HitCommon.ChipDamagePercent /
 								100;
 							if (bSimpleInput) ChipDamage = UNightSkyBattleRules::ScaleSimpleInputDamage(ChipDamage); // Madrone change
+							ChipDamage = static_cast<int32>(static_cast<int64>(ChipDamage) * ReflectDamagePercent / 100); // Madrone change
 							AttackedPlayer->CurrentHealth -= ChipDamage;
 							AttackedPlayer->AddMeter(
 								NormalHit.Damage * AttackedPlayer->MeterPercentOnReceiveHitGuard / 100);
@@ -999,6 +1003,70 @@ void ABattleObject::HandleHitCollision(ABattleObject* AttackedObj)
 			}
 		}
 	}
+}
+
+// Madrone change: sends a projectile back. Docs: WitchTools Docs/Parry.md, "Reflecting projectiles".
+ABattleObject* ABattleObject::ReflectProjectile(ABattleObject* Projectile, APlayerObject* Reflector, const FProjectileReflect Settings,
+                                                const int32 HoldFrames)
+{
+	if (!Projectile || !Reflector || !Reflector->GameState || Projectile->IsPlayer || !Projectile->IsActive || !Projectile->ObjectState
+		|| !Projectile->Player || !Projectile->ObjectState->bReflectable || Projectile->MiscFlags & MISC_DeactivateOnNextUpdate)
+	{
+		return nullptr;
+	}
+
+	// What flies back: the same state from the same character, or one of the reflector's.
+	const UState* State = nullptr;
+	int32 StateIndex = INDEX_NONE;
+	bool bCommon = false;
+	APlayerObject* Source = nullptr;
+	if (Settings.ReplacementState.IsValid())
+	{
+		StateIndex = Reflector->ObjectStateNames.Find(Settings.ReplacementState);
+		if (StateIndex != INDEX_NONE) State = Reflector->ObjectStates[StateIndex];
+		else UE_LOG(LogTemp, Warning, TEXT("Reflect: %s has no object state %s, reflecting a copy"), *Reflector->GetName(), *Settings.ReplacementState.ToString());
+	}
+	const bool bReplaced = State != nullptr;
+	if (!State)
+	{
+		APlayerObject* Data = Projectile->GetDataPlayer();
+		bCommon = Projectile->bIsCommonState;
+		const TArray<FGameplayTag>& Names = bCommon ? Data->CommonObjectStateNames : Data->ObjectStateNames;
+		StateIndex = Names.Find(Projectile->ObjectStateName);
+		if (StateIndex == INDEX_NONE) return nullptr;
+		State = bCommon ? Data->CommonObjectStates[StateIndex] : Data->ObjectStates[StateIndex];
+		Source = Data != Reflector ? Data : nullptr;
+	}
+
+	// From the reflector, as high as it met them, toward the opponent (else back where it came from).
+	EObjDir Dir = Projectile->Direction == DIR_Right ? DIR_Left : DIR_Right;
+	if (Reflector->Enemy && Reflector->Enemy->PosX != Reflector->PosX) Dir = Reflector->Enemy->PosX > Reflector->PosX ? DIR_Right : DIR_Left;
+
+	// Read before anything changes: the new object may need this one's slot only next frame, but its registers are cleared.
+	const int32 Speed = static_cast<int32>(static_cast<int64>(Projectile->ObjectReg1) * Settings.SpeedPercent / 100);
+	const int32 Damage = static_cast<int32>(static_cast<int64>(Projectile->ReflectDamagePercent) * Settings.DamagePercent / 100);
+	const bool bSimple = Projectile->bSimpleInput;
+
+	ABattleObject* Back = Reflector->GameState->AddBattleObject(State, Reflector->PosX, Projectile->PosY, Dir, StateIndex, bCommon,
+	                                                            Reflector, false, Source);
+	if (!Back) return nullptr;
+	// Init runs again on its first update (ActionTime 0) and reads these.
+	Back->bReflected = true;
+	Back->PosX = Back->PrevPosX = Reflector->PosX; // its first Init, just now, may have put it at a muzzle
+	Back->PosY = Back->PrevPosY = Projectile->PosY;
+	Back->ReflectDamagePercent = Damage;
+	Back->ReflectElement = Settings.Element != HACTS_None || bReplaced ? Settings.Element : Projectile->ReflectElement;
+	Back->bSimpleInput = bSimple;
+	Back->ObjectID = 0;
+	Back->ObjectReg1 = Speed;
+	Back->ObjectReg2 = 1;
+	Back->Hitstop = HoldFrames;
+	Reflector->GameState->ExtensionsOnProjectileReflected(Projectile, Back, bReplaced);
+
+	Projectile->AttackFlags &= ~ATK_HitActive;
+	Projectile->Hitstop = 0; // or it would wait out its freeze before it goes
+	Projectile->DeactivateObject();
+	return Back;
 }
 
 // Madrone change
@@ -1618,6 +1686,9 @@ FHitData ABattleObject::InitHitDataByAttackLevel(bool IsCounter)
 	// victim applies it later (after hitstop), when a projectile may already be gone and its flag reset.
 	if (bSimpleInput && Data.Damage != INT_MAX)
 		Data.Damage = UNightSkyBattleRules::ScaleSimpleInputDamage(Data.Damage);
+	// Madrone change: a reflected projectile's (FProjectileReflect).
+	if (ReflectDamagePercent != 100 && Data.Damage != INT_MAX)
+		Data.Damage = static_cast<int32>(static_cast<int64>(Data.Damage) * ReflectDamagePercent / 100);
 
 	return Data;
 }
@@ -1625,6 +1696,16 @@ FHitData ABattleObject::InitHitDataByAttackLevel(bool IsCounter)
 void ABattleObject::HandleClashCollision(ABattleObject* OtherObj)
 {
 	if (bEnvironment || OtherObj->bEnvironment) return; // Madrone change: the environment never clashes
+	// Madrone change: an attack that sends projectiles back (Set Reflecting, Attacks): its hit box over the projectile's.
+	// Fighters come first in the sorted list, so this is decided before the projectile's own hit is tested.
+	if (IsPlayer && Player->bReflectAttacks && !OtherObj->IsPlayer && OtherObj->Player->PlayerIndex != Player->PlayerIndex
+		&& AttackFlags & ATK_IsAttacking && AttackFlags & ATK_HitActive
+		&& OtherObj->AttackFlags & ATK_IsAttacking && OtherObj->AttackFlags & ATK_HitActive
+		&& CheckBoxOverlap(OtherObj, BOX_Hit, FGameplayTag::EmptyTag, BOX_Hit, FGameplayTag::EmptyTag)
+		&& Player->TryReflect(OtherObj, Player->ActiveReflect, 0))
+	{
+		return;
+	}
 	if (AttackFlags & ATK_IsAttacking && AttackFlags & ATK_HitActive && OtherObj->Player->PlayerIndex != Player->
 		PlayerIndex
 		&& OtherObj->AttackFlags & ATK_IsAttacking && OtherObj->AttackFlags & ATK_HitActive)
@@ -1981,10 +2062,11 @@ void ABattleObject::LoadForRollback(const unsigned char* Buffer)
 	FMemory::Memcpy(&ObjSync, Buffer, SizeOfBattleObject);
 	if (!IsPlayer)
 	{
-		const int StateIndex = Player->ObjectStateNames.Find(ObjectStateName);
+		const APlayerObject* Data = GetDataPlayer(); // Madrone change: a reflected projectile's states are its first owner's
+		const int StateIndex = Data->ObjectStateNames.Find(ObjectStateName);
 		if (StateIndex != INDEX_NONE)
 		{
-			ObjectState = Player->ObjectStates[StateIndex];
+			ObjectState = Data->ObjectStates[StateIndex];
 			ObjectState->Parent = this;
 		}
 		// Madrone change: lets the state put back what isn't in the saved bytes (e.g. boxes it builds itself).
@@ -2329,6 +2411,7 @@ TArray<UNightSkyAnimSequenceUserData*> ABattleObject::GetAnimSequenceUserDatas()
 void ABattleObject::GetBoxes()
 {
 	Boxes.Empty();
+	const APlayerObject* Data = GetDataPlayer(); // Madrone change: a reflected projectile's cels are its first owner's
 	if (Player->CommonCollisionData != nullptr)
 	{
 		for (int i = 0; i < Player->CommonCollisionData->CollisionFrames.Num(); i++)
@@ -2355,23 +2438,23 @@ void ABattleObject::GetBoxes()
 			}
 		}
 	}
-	if (Player->CollisionData != nullptr)
+	if (Data->CollisionData != nullptr)
 	{
-		for (int i = 0; i < Player->CollisionData->CollisionFrames.Num(); i++)
+		for (int i = 0; i < Data->CollisionData->CollisionFrames.Num(); i++)
 		{
-			if (Player->CollisionData->CollisionFrames[i].CelName == CelName)
+			if (Data->CollisionData->CollisionFrames[i].CelName == CelName)
 			{
-				AnimStructs = Player->CollisionData->CollisionFrames[i].Anim;
-				AnimBlendIn = Player->CollisionData->CollisionFrames[i].AnimBlendIn;
-				AnimBlendOut = Player->CollisionData->CollisionFrames[i].AnimBlendOut;
-				AnimFrame = Player->CollisionData->CollisionFrames[i].AnimFrame;
+				AnimStructs = Data->CollisionData->CollisionFrames[i].Anim;
+				AnimBlendIn = Data->CollisionData->CollisionFrames[i].AnimBlendIn;
+				AnimBlendOut = Data->CollisionData->CollisionFrames[i].AnimBlendOut;
+				AnimFrame = Data->CollisionData->CollisionFrames[i].AnimFrame;
 				if (BlendCelName == FGameplayTag::EmptyTag) BlendAnimFrame = AnimFrame;
-				Boxes = Player->CollisionData->CollisionFrames[i].Boxes;
+				Boxes = Data->CollisionData->CollisionFrames[i].Boxes;
 			}
-			if (Player->CollisionData->CollisionFrames[i].CelName == BlendCelName)
+			if (Data->CollisionData->CollisionFrames[i].CelName == BlendCelName)
 			{
-				BlendAnimFrame = Player->CollisionData->CollisionFrames[i].AnimFrame;
-				for (auto& Box : Player->CollisionData->CollisionFrames[i].Boxes)
+				BlendAnimFrame = Data->CollisionData->CollisionFrames[i].AnimFrame;
+				for (auto& Box : Data->CollisionData->CollisionFrames[i].Boxes)
 				{
 					if (Box.Type != BOX_Offset) continue;
 
@@ -2395,6 +2478,7 @@ void ABattleObject::InitObject()
 	}
 	ObjectState->Parent = this;
 	ObjectState->Init();
+	if (bReflected) ObjectID = 0; // Madrone change
 	ObjectState->PlayEnterSound(); // Madrone change: the object state's spawn sound (UState::EnterSound)
 	FVector Location = FVector(static_cast<float>(PosX) / COORD_SCALE, static_cast<float>(PosZ) / COORD_SCALE,
 	                           static_cast<float>(PosY) / COORD_SCALE);
@@ -2526,6 +2610,7 @@ void ABattleObject::Update()
 		if (ActionTime == 0)
 		{
 			ObjectState->Init();
+			if (bReflected) ObjectID = 0; // Madrone change: it doesn't keep the reflector from throwing its own
 		}
 
 		ObjectState->CallExec();
@@ -2623,6 +2708,11 @@ void ABattleObject::ResetObject()
 	bActsAsWall = false; //Madrone change
 	WallPressure = 0; //Madrone change
 	bEnvironment = false; //Madrone change
+	SourcePlayer = nullptr; //Madrone change
+	bReflected = false; //Madrone change
+	ReflectDamagePercent = 100; //Madrone change
+	ReflectElement = HACTS_None; //Madrone change
+	bBulletCarrier = false; //Madrone change
 	ContactGroup = 0; //Madrone change
 	GroundGrip = 100; //Madrone change
 	GripLastPosX = MIN_int32; //Madrone change
@@ -2750,8 +2840,8 @@ USubroutine* ABattleObject::GetSubroutine(FGameplayTag Name) const // Madrone ch
 	if (!Player) return nullptr;
 	if (const int32 Index = Player->CommonSubroutineNames.Find(Name); Index != INDEX_NONE)
 		return Player->CommonSubroutines[Index];
-	if (const int32 Index = Player->SubroutineNames.Find(Name); Index != INDEX_NONE)
-		return Player->Subroutines[Index];
+	if (const int32 Index = GetDataPlayer()->SubroutineNames.Find(Name); Index != INDEX_NONE)
+		return GetDataPlayer()->Subroutines[Index];
 	return nullptr;
 }
 
@@ -2763,9 +2853,9 @@ TArray<USubroutine*> ABattleObject::GetSubroutines(FGameplayTag Name) const // M
 	{
 		if (Player->CommonSubroutineNames[i] == Name) Found.Add(Player->CommonSubroutines[i]);
 	}
-	for (int32 i = 0; i < Player->SubroutineNames.Num(); i++)
+	for (int32 i = 0; i < GetDataPlayer()->SubroutineNames.Num(); i++)
 	{
-		if (Player->SubroutineNames[i] == Name) Found.Add(Player->Subroutines[i]);
+		if (GetDataPlayer()->SubroutineNames[i] == Name) Found.Add(GetDataPlayer()->Subroutines[i]);
 	}
 	return Found;
 }
@@ -3749,9 +3839,9 @@ void ABattleObject::CreateGuardParticle(FGameplayTag Name, APlayerObject* Blocke
 void ABattleObject::CreateCharaParticle(FGameplayTag Name, EPosType PosType, FVector Offset, FRotator Rotation)
 {
 	if (!GameState) return;
-	if (Player->CharaParticleData != nullptr)
+	if (GetDataPlayer()->CharaParticleData != nullptr)
 	{
-		for (FParticleStruct ParticleStruct : Player->CharaParticleData->ParticleStructs)
+		for (FParticleStruct ParticleStruct : GetDataPlayer()->CharaParticleData->ParticleStructs)
 		{
 			if (ParticleStruct.Name == Name && ParticleStruct.ParticleSystem)
 			{
@@ -3827,9 +3917,9 @@ void ABattleObject::LinkCharaParticle(FGameplayTag Name)
 	if (!GameState) return;
 	if (IsPlayer)
 		return;
-	if (Player->CharaParticleData != nullptr)
+	if (GetDataPlayer()->CharaParticleData != nullptr)
 	{
-		for (FParticleStruct ParticleStruct : Player->CharaParticleData->ParticleStructs)
+		for (FParticleStruct ParticleStruct : GetDataPlayer()->CharaParticleData->ParticleStructs)
 		{
 			if (ParticleStruct.Name == Name && ParticleStruct.ParticleSystem)
 			{
@@ -3863,7 +3953,7 @@ ALinkActor* ABattleObject::LinkActor(FGameplayTag Name)
 		return nullptr;
 
 	RemoveLinkActor();
-	for (auto& Container : Player->StoredLinkActors)
+	for (auto& Container : GetDataPlayer()->StoredLinkActors)
 	{
 		if (Container.Name == Name && !Container.bIsActive)
 		{
@@ -3882,7 +3972,7 @@ void ABattleObject::RemoveLinkActor()
 {
 	if (!LinkedActor) return;
 
-	for (auto& Container : Player->StoredLinkActors)
+	for (auto& Container : GetDataPlayer()->StoredLinkActors)
 	{
 		if (Container.StoredActor == LinkedActor)
 		{
@@ -3915,9 +4005,9 @@ void ABattleObject::PlayCharaSound(FGameplayTag Name)
 {
 	if (!IsValid(GameState))
 		return;
-	if (Player->SoundData != nullptr)
+	if (GetDataPlayer()->SoundData != nullptr)
 	{
-		for (FSoundStruct SoundStruct : Player->SoundData->SoundDatas)
+		for (FSoundStruct SoundStruct : GetDataPlayer()->SoundData->SoundDatas)
 		{
 			if (SoundStruct.Name == Name)
 			{
@@ -4194,7 +4284,7 @@ ABattleObject* ABattleObject::AddBattleObject(FGameplayTag InStateName, int32 Po
                                               EPosType PosType, bool bIsNeutral_)
 {
 	if (!GameState) return nullptr;
-	const int StateIndex = Player->ObjectStateNames.Find(InStateName);
+	const int StateIndex = GetDataPlayer()->ObjectStateNames.Find(InStateName);
 	if (StateIndex != INDEX_NONE)
 	{
 		int32 FinalPosX, FinalPosY;
@@ -4203,11 +4293,12 @@ ABattleObject* ABattleObject::AddBattleObject(FGameplayTag InStateName, int32 Po
 		if (Direction == DIR_Left) PosXOffset *= -1;
 		FinalPosX += PosXOffset;
 		FinalPosY += PosYOffset;
-		ABattleObject* Spawned = GameState->AddBattleObject(Player->ObjectStates[StateIndex],
-		                                  FinalPosX, FinalPosY, Direction, StateIndex, false, Player, bIsNeutral_);
+		ABattleObject* Spawned = GameState->AddBattleObject(GetDataPlayer()->ObjectStates[StateIndex],
+		                                  FinalPosX, FinalPosY, Direction, StateIndex, false, Player, bIsNeutral_, SourcePlayer);
 		// Madrone change: the new object deals reduced damage if whatever made it did (a fireball's explosion keeps the
 		// simple-input reduction after its player has gone back to standing).
 		if (Spawned) Spawned->bSimpleInput = bSimpleInput;
+		if (Spawned && !IsPlayer) Spawned->ReflectDamagePercent = ReflectDamagePercent; // Madrone change: a reflected fireball's explosion
 		return Spawned;
 	}
 	return nullptr;
