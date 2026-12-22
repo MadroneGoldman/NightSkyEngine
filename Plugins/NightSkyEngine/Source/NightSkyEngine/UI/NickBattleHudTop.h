@@ -129,6 +129,13 @@ private:
 	TArray<struct FNSEHudControlPrompt> ShownPrompts[2];
 	FSlateFontInfo PromptFont;
 	void RefreshControlPrompts(const class ANightSkyGameState* GameState);
+	/** Madrone change: the fighter's statuses (UBattleExtension::GetFighterStatusIcons) under its health bar, beside the
+	 * assist: an icon each, with a bar that drains as its time runs out. */
+	UPROPERTY(Transient) TObjectPtr<class UHorizontalBox> StatusBox[2];
+	UPROPERTY(Transient) TArray<TObjectPtr<class USizeBox>> StatusBars0;
+	UPROPERTY(Transient) TArray<TObjectPtr<class USizeBox>> StatusBars1;
+	TArray<struct FNSEFighterStatusIcon> ShownStatuses[2];
+	void RefreshStatusIcons(const class ANightSkyGameState* GameState);
 	/** The game state this HUD belongs to, and the assists shown: the panels refresh when an assist changes (the
 	 * assists are set after the first round init). */
 	TWeakObjectPtr<const class ANightSkyGameState> CachedGameState;

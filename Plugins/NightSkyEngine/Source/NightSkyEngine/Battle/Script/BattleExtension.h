@@ -7,6 +7,18 @@
 #include "NightSkyEngine/Battle/Misc/SerializableObj.h"
 #include "BattleExtension.generated.h"
 
+class UTexture2D;
+
+/** Madrone change: a status an extension gives a fighter, shown under its health bar (UBattleExtension::GetFighterStatusIcons). */
+struct FNSEFighterStatusIcon
+{
+	UTexture2D* Icon = nullptr;
+	FLinearColor Tint = FLinearColor::White;
+	/** Time left, 1 to 0. */
+	float Left = 1.f;
+	bool operator==(const FNSEFighterStatusIcon& Other) const { return Icon == Other.Icon && Tint == Other.Tint; }
+};
+
 /**
  * @brief A customizable extension to the battle ruleset.
  *
@@ -75,6 +87,11 @@ public:
 	virtual void OnProjectileReflected(ABattleObject* Original, ABattleObject* Reflected, bool bReplaced) {}
 	/** Carrier (ABattleObject::bBulletCarrier) just hit Reflector with a bullet that Reflector sends back. True: done. */
 	virtual bool ReflectBullet(ABattleObject* Carrier, APlayerObject* Reflector, const FProjectileReflect& Settings) { return false; }
+	/** Asked when Attacker could hit Player (APlayerObject::IsInvulnerable, before the boxes are tested, every frame): true
+	 * keeps it from hitting (a projectile dodge, WitchTools Docs/EatMoves.md). No side effects. */
+	virtual bool IsInvulnerable(const APlayerObject* Player, const ABattleObject* Attacker) const { return false; }
+	/** The HUD asks every drawn frame what to show under Player's health bar. */
+	virtual void GetFighterStatusIcons(const APlayerObject* Player, TArray<FNSEFighterStatusIcon>& Out) const {}
 	/** With collision boxes shown, on drawn frames: draw your own. */
 	virtual void OnCollisionView() {}
 	/** The CPU weighs a movement or waiting state for Player (walks, dashes, jumps, stand, crouch; not attacks): what to

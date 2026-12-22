@@ -4301,6 +4301,7 @@ bool APlayerObject::IsInvulnerable(const ABattleObject* Attacker) const
 	if (Attacker->AttackFlags & ATK_AttackHeadAttribute && InvulnFlags & INV_HeadInvulnerable) return true;
 	if (Attacker->AttackFlags & ATK_AttackProjectileAttribute && InvulnFlags & INV_ProjectileInvulnerable) return true;
 	if ((Attacker->AttackFlags & ATK_HitOTG) == 0 && PlayerFlags & PLF_IsKnockedDown) return true;
+	if (GameState && GameState->ExtensionsIsInvulnerable(this, Attacker)) return true; // Madrone change
 	
 	return false;
 }

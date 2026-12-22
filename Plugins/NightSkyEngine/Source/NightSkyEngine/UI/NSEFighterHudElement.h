@@ -33,6 +33,14 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category="Fighter HUD")
 	bool bIsP1 = true;
 
+	/** Under the super meter instead of above it (read from the class's defaults). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fighter HUD")
+	bool bBelowMeter = false;
+
+	/** How tall an element below the meter can be: what's left of the screen there. Set by the HUD before InitElement. */
+	UPROPERTY(BlueprintReadOnly, Category="Fighter HUD")
+	float RoomBelowMeter = 0.f;
+
 	/** Called by the HUD after Fighter and bIsP1 are set. */
 	virtual void InitElement(APlayerObject* InFighter, bool bInIsP1);
 	/** Called by the HUD every frame. */

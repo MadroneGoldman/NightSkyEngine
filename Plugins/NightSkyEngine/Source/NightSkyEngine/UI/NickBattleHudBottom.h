@@ -50,6 +50,9 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UHealthBar> SuperBar[2];
 	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> ElementRow[2];
+	/** Under the meter: elements with bBelowMeter. */
+	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> BelowRow[2];
+	float RoomBelow[2] = {0.f, 0.f};
 	UPROPERTY(Transient) TArray<TObjectPtr<UNSEFighterHudElement>> Elements0;
 	UPROPERTY(Transient) TArray<TObjectPtr<UNSEFighterHudElement>> Elements1;
 	TWeakObjectPtr<const APlayerObject> ShownFighter[2];

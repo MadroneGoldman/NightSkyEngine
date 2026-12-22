@@ -2737,6 +2737,15 @@ bool ANightSkyGameState::ExtensionsCanHitObject(ABattleObject* Attacker, ABattle
 	return true;
 }
 
+bool ANightSkyGameState::ExtensionsIsInvulnerable(const APlayerObject* Player, const ABattleObject* Attacker) const
+{
+	for (const UBattleExtension* Extension : BattleExtensions)
+	{
+		if (Extension && Extension->IsInvulnerable(Player, Attacker)) return true;
+	}
+	return false;
+}
+
 bool ANightSkyGameState::ExtensionsCanClash(const ABattleObject* One, const ABattleObject* Other) const
 {
 	for (UBattleExtension* Extension : BattleExtensions)

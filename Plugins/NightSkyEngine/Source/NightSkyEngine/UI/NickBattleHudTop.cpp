@@ -20,6 +20,7 @@
 #include "NightSkyEngine/Data/PrimaryCharaData.h"
 #include "EngineUtils.h"
 #include "NightSkyEngine/Battle/NightSkyGameState.h"
+#include "NightSkyEngine/Battle/Script/BattleExtension.h" // Madrone change
 #include "NightSkyEngine/Battle/Objects/PlayerObject.h"
 #include "NightSkyEngine/UI/NightSkyBattleHudActor.h"
 #include "NightSkyEngine/Battle/Script/NSECharacterExtension.h" // Madrone change
@@ -221,6 +222,77 @@ void UNickBattleHudTop::BuildCooldownPanels()
 		PromptSlot->SetPadding(FMargin(bRight ? 0.f : 10.f, 0.f, bRight ? 10.f : 0.f, 0.f));
 		Prompts->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		PromptBox[Side] = Prompts;
+
+		UHorizontalBox* Statuses = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		UHorizontalBoxSlot* StatusSlot = Cast<UHorizontalBoxSlot>(bRight ? Row->InsertChildAt(0, Statuses) : Row->AddChild(Statuses));
+		StatusSlot->SetVerticalAlignment(VAlign_Top);
+		StatusSlot->SetPadding(FMargin(bRight ? 0.f : 10.f, 0.f, bRight ? 10.f : 0.f, 0.f));
+		Statuses->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		StatusBox[Side] = Statuses;
+	}
+}
+
+void UNickBattleHudTop::RefreshStatusIcons(const ANightSkyGameState* GameState)
+{
+	constexpr float IconSize = 48.f;
+	for (int32 Side = 0; Side < 2; Side++)
+	{
+		if (!StatusBox[Side]) continue;
+		TArray<TObjectPtr<USizeBox>>& Bars = Side == 0 ? StatusBars0 : StatusBars1;
+		TArray<FNSEFighterStatusIcon> Statuses;
+		const APlayerObject* Main = GameState ? GameState->GetMainPlayer(Side == 0) : nullptr;
+		if (IsValid(Main))
+		{
+			for (const UBattleExtension* Extension : GameState->BattleExtensions) if (Extension) Extension->GetFighterStatusIcons(Main, Statuses);
+		}
+		if (Statuses != ShownStatuses[Side])
+		{
+			ShownStatuses[Side] = Statuses;
+			StatusBox[Side]->ClearChildren();
+			Bars.Reset();
+			for (const FNSEFighterStatusIcon& Status : Statuses)
+			{
+				// Borders only, one inside the other: runtime-made images don't draw in the world-space top HUD.
+				UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+				USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+				Box->SetWidthOverride(IconSize);
+				Box->SetHeightOverride(IconSize);
+				UBorder* Back = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+				Back->SetBrushColor(FLinearColor(0.02f, 0.02f, 0.03f, 0.75f));
+				Back->SetPadding(FMargin(4.f));
+				Box->SetContent(Back);
+				UBorder* Icon = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+				if (Status.Icon)
+				{
+					Status.Icon->bForceMiplevelsToBeResident = true;
+					Status.Icon->bIgnoreStreamingMipBias = true;
+				}
+				FSlateBrush Brush;
+				Brush.SetResourceObject(Status.Icon);
+				Brush.DrawAs = ESlateBrushDrawType::Image;
+				Brush.ImageSize = FVector2D(IconSize - 8.f, IconSize - 8.f);
+				Icon->SetBrush(Brush);
+				Icon->SetBrushColor(Status.Tint);
+				Back->SetContent(Icon);
+				Column->AddChildToVerticalBox(Box);
+				USizeBox* Bar = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+				Bar->SetHeightOverride(5.f);
+				UBorder* Fill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+				Fill->SetBrushColor(Status.Tint);
+				Bar->SetContent(Fill);
+				UVerticalBoxSlot* BarSlot = Column->AddChildToVerticalBox(Bar);
+				BarSlot->SetHorizontalAlignment(Side == 0 ? HAlign_Left : HAlign_Right);
+				BarSlot->SetPadding(FMargin(0.f, 3.f, 0.f, 0.f));
+				Bars.Add(Bar);
+				UHorizontalBoxSlot* ColumnSlot = Side == 0 ? StatusBox[Side]->AddChildToHorizontalBox(Column)
+					: Cast<UHorizontalBoxSlot>(StatusBox[Side]->InsertChildAt(0, Column));
+				if (ColumnSlot) ColumnSlot->SetPadding(FMargin(3.f, 0.f));
+			}
+		}
+		for (int32 i = 0; i < Bars.Num() && i < Statuses.Num(); i++)
+		{
+			if (Bars[i]) Bars[i]->SetWidthOverride(FMath::Max(1.f, IconSize * FMath::Clamp(Statuses[i].Left, 0.f, 1.f)));
+		}
 	}
 }
 
@@ -295,6 +367,7 @@ void UNickBattleHudTop::NativeTick(const FGeometry& MyGeometry, const float InDe
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	RefreshControlPrompts(FindGameState()); // Madrone change
+	RefreshStatusIcons(FindGameState()); // Madrone change
 	if (bCooldownPanelsRefreshed)
 	{
 		// an assist joined or changed since the last refresh

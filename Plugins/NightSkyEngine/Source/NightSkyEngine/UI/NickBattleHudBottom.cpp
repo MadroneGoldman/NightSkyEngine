@@ -70,6 +70,20 @@ void UNickBattleHudBottom::BuildSuperMeters()
 		RowSlot->SetZOrder(MeterSlot->GetZOrder() + 1);
 		Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		ElementRow[Side] = Row;
+
+		// and one hanging under it, for elements that ask for it
+		UHorizontalBox* Below = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		UCanvasPanelSlot* BelowSlot = Root->AddChildToCanvas(Below);
+		BelowSlot->SetAnchors(Layout.Anchors);
+		BelowSlot->SetAutoSize(true);
+		BelowSlot->SetAlignment(FVector2D(Side == 0 ? 0.f : 1.f, 0.f));
+		const float Bottom = TopLeft.Y + Size.Y;
+		BelowSlot->SetPosition(FVector2D(Side == 0 ? TopLeft.X : TopLeft.X + Size.X, Bottom + 2.f));
+		BelowSlot->SetZOrder(MeterSlot->GetZOrder() + 1);
+		Below->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		BelowRow[Side] = Below;
+		// the HUD is laid out for 1080 lines
+		RoomBelow[Side] = FMath::Max(0.f, (1.f - Layout.Anchors.Maximum.Y) * 1080.f - Bottom - 4.f);
 	}
 }
 
@@ -112,6 +126,7 @@ void UNickBattleHudBottom::RefreshFighterElements(const bool bForce)
 		ShownFighter[Side] = Main;
 		TArray<TObjectPtr<UNSEFighterHudElement>>& Elements = Side == 0 ? Elements0 : Elements1;
 		Row->ClearChildren();
+		if (BelowRow[Side]) BelowRow[Side]->ClearChildren();
 		Elements.Reset();
 		if (!IsValid(Main)) continue;
 		TArray<TSubclassOf<UNSEFighterHudElement>> Classes;
@@ -122,12 +137,15 @@ void UNickBattleHudBottom::RefreshFighterElements(const bool bForce)
 			if (!Class) continue;
 			UNSEFighterHudElement* Element = CreateWidget<UNSEFighterHudElement>(this, Class);
 			if (!Element) continue;
+			const bool bBelow = BelowRow[Side] && Class->GetDefaultObject<UNSEFighterHudElement>()->bBelowMeter;
+			UHorizontalBox* Into = bBelow ? BelowRow[Side].Get() : Row;
+			Element->RoomBelowMeter = RoomBelow[Side];
 			Element->InitElement(Main, Side == 0);
 			// player 2's row runs from the right edge: newest element further in
-			UHorizontalBoxSlot* ElementSlot = Side == 0 ? Row->AddChildToHorizontalBox(Element) : Cast<UHorizontalBoxSlot>(Row->InsertChildAt(0, Element));
+			UHorizontalBoxSlot* ElementSlot = Side == 0 ? Into->AddChildToHorizontalBox(Element) : Cast<UHorizontalBoxSlot>(Into->InsertChildAt(0, Element));
 			if (ElementSlot)
 			{
-				ElementSlot->SetVerticalAlignment(VAlign_Bottom);
+				ElementSlot->SetVerticalAlignment(bBelow ? VAlign_Top : VAlign_Bottom);
 				ElementSlot->SetPadding(FMargin(4.f, 0.f));
 			}
 			Elements.Add(Element);

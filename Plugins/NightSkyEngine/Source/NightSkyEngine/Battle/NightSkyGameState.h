@@ -808,6 +808,7 @@ public:
 	bool ExtensionsCanHitObject(ABattleObject* Attacker, ABattleObject* Target, bool bElemental) const;
 	void ExtensionsOnHitConnected(ABattleObject* Attacker, ABattleObject* Target) const;
 	void ExtensionsModifyLandingHit(ABattleObject* Attacker, ABattleObject* Target, FHitData& Data) const;
+	bool ExtensionsIsInvulnerable(const APlayerObject* Player, const ABattleObject* Attacker) const;
 	bool ExtensionsCanClash(const ABattleObject* One, const ABattleObject* Other) const;
 	void ExtensionsOnProjectileReflected(ABattleObject* Original, ABattleObject* Reflected, bool bReplaced) const;
 	bool ExtensionsReflectBullet(ABattleObject* Carrier, APlayerObject* Reflector, const FProjectileReflect& Settings) const;
