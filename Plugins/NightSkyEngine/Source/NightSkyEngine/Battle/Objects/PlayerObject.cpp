@@ -37,6 +37,7 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(Subroutine_Cmn_HitCollision, "Subroutine.Cmn.HitC
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Subroutine_Cmn_OnBlock, "Subroutine.Cmn.OnBlock", "Common On Block");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Subroutine_Cmn_OnHit, "Subroutine.Cmn.OnHit", "Common On Hit");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Subroutine_Cmn_OnCounterHit, "Subroutine.Cmn.OnCounterHit", "Common On Counter Hit");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cel_Parry, "Cel.Parry", "3rd Strike parry pose, held for the parry freeze (a character's own Collision Data can map it to its own animation)"); // Madrone change
 
 FOnNightSkyDamageTaken APlayerObject::OnDamageTaken; // Madrone change
 
@@ -2068,6 +2069,12 @@ void APlayerObject::ApplyJustDefend()
 void APlayerObject::UpdateParryInput()
 {
 	if (!bThirdStrikeParry) return;
+	// The parry pose ends with the freeze: back to the cel it replaced, if it is still up.
+	if (bParryPose && Hitstop <= 0)
+	{
+		bParryPose = false;
+		if (CelName == Cel_Parry && ParryPoseLastCel.IsValid()) SetCelName(ParryPoseLastCel);
+	}
 	if (ParryCooldown > 0) ParryCooldown--;
 	if (ParryAutoTimer > 0) ParryAutoTimer--;
 	const bool bAir = PosY > GroundHeight;
@@ -2209,6 +2216,22 @@ bool APlayerObject::TryThirdStrikeParry(ABattleObject* Attacker)
 	AddFadeSpeed = 0.06f;
 	Attacker->CreateGuardParticle(Particle_Parry, this);
 	PlayCommonSound(Sound_Parry);
+	// The parry pose for the freeze (after a red parry's jump to neutral, so that state's cel is the one that comes back).
+	const auto HasCel = [this](const FGameplayTag Cel)
+	{
+		for (const UCollisionData* Data : {CommonCollisionData, CollisionData})
+		{
+			if (!Data) continue;
+			for (const FCollisionStruct& Frame : Data->CollisionFrames) if (Frame.CelName == Cel) return true;
+		}
+		return false;
+	};
+	if (HasCel(Cel_Parry))
+	{
+		if (CelName != Cel_Parry) ParryPoseLastCel = CelName;
+		bParryPose = true;
+		SetCelName(Cel_Parry);
+	}
 	Attacker->TriggerEvent(EVT_Parried, StateMachine_Primary);
 	if (bParryReflects) TryReflect(Attacker, ParryReflect, Freeze); // Madrone change
 	return true;

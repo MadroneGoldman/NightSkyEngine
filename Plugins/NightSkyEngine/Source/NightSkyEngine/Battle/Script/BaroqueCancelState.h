@@ -143,6 +143,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Baroque Cancel")
 	FBaroqueCancelKind Yellow;
 
+	/** Played as the cancel starts, every colour (a Sound Data entry: the character's own, else the common one). Empty: silent. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Baroque Cancel")
+	FGameplayTag Sound;
+
 	/** Red on hit: how long the launched opponent can't tech (Strive: 55 for a neutral Red). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Red Launch")
 	int32 RedLaunchUntech = 55;

@@ -102,6 +102,7 @@ struct FExtraGauge
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Label_Blowback_1);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Label_Blowback_2);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Label_Blowback_3);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cel_Parry); // Madrone change: the 3rd Strike parry's pose
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Label_Blowback_4);
 
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Label_Block_PreGuard);
@@ -398,6 +399,10 @@ protected:
 	bool bParryDownHeldLastFrame = false;
 	int32 ParryCooldown = 0;
 	int32 ParryAutoTimer = 0;
+	// Madrone change: the parry pose (Cel.Parry in the collision data) is up for the parry's freeze; the cel it replaced
+	// comes back after, unless something else set a cel meanwhile.
+	bool bParryPose = false;
+	FGameplayTag ParryPoseLastCel;
 	// Madrone change: this move sends projectiles back (SetReflecting): the ones that hit its body, and the ones its hit
 	// boxes meet. Off again at the next state change.
 public:

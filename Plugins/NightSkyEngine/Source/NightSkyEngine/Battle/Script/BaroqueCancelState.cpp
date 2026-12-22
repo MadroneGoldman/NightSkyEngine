@@ -7,6 +7,7 @@
 #include "NightSkyEngine/Battle/NightSkyGameState.h"
 #include "NightSkyEngine/Battle/Objects/PlayerObject.h"
 #include "NightSkyEngine/Data/StateData.h"
+#include "NightSkyEngine/Data/SoundData.h"
 #include "NightSkyEngine/Miscellaneous/NightSkyBattleRules.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BaroqueCancelState)
@@ -36,6 +37,7 @@ namespace BaroqueCancel
 
 UBaroqueCancelState::UBaroqueCancelState()
 {
+	Sound = Sound_BaroqueCancel;
 	StateType = EStateType::BaroqueCancel;
 	// Strive's Roman Cancel numbers (Dustloop, GGST Mechanics): super freeze, total, slowdown. Blue, Red and Purple can act
 	// straight after the freeze; Yellow recovers.
@@ -118,6 +120,7 @@ void UBaroqueCancelState::CallExec()
 			// Everyone else freezes, the fighter doesn't (it drifts).
 			if (Kind.SuperFreezeFrames > 0) Parent->StartSuperFreeze(Kind.SuperFreezeFrames, 0);
 			if (Kind.Particle.IsValid()) Parent->CreateGuardParticle(Kind.Particle, Self, -60.f, false);
+			if (Sound.IsValid()) Parent->PlayCommonSound(Sound);
 			if (LastFreezeFrame == 0) Shockwave(Self, Type, Kind);
 		}
 		else if (Frame == LastFreezeFrame)
